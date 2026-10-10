@@ -70,20 +70,18 @@ temp/
 *.bak
 *.backup
 
-# --- Review agent runtime (reviewagent-dev) ---
-reviewagent-dev/input/
-reviewagent-dev/reports/
-reviewagent-dev/sessions/
-reviewagent-dev/tasks/
-reviewagent-dev/reference/
-reviewagent-dev/data/
+# --- 参考代码，不纳入版本库 ---
+/refs/
 
-# --- Local dumps / crawls (regenerable, large) ---
-plan/审查数据/
-ref/
-standard_pdf/
-uploads/
-downloads/
+# --- Downloaded datasets (large, regenerable) ---
+data/
+
+# 基模对比的接口结果，可再跑
+eval/results/
+
+# 下载未搬完时的残留。sftp 仍占用文件时，新文件会落在这里，不要入库。
+/tasks/
+/ref/
 
 # --- Models / training artifacts ---
 *.bin
