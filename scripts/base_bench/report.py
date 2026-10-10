@@ -1,0 +1,123 @@
+# -*- coding: utf-8 -*-
+"""生成一份自包含的 HTML 结构报告。"""
+
+from html import escape
+
+
+def render(documents, jobs, summary, skill_names):
+    cards = []
+    for model_id, stats in summary["models"].items():
+        cards.append(
+            "<section class='card'>"
+            f"<h2>{escape(model_id)}</h2>"
+            f"<p>Skill 覆盖 { _pct(stats['skill_coverage']) } · "
+            f"可解析 { _pct(stats['parse_rate']) } · "
+            f"原文可回溯 { _pct(stats['grounding_rate']) }</p>"
+            f"<p>字段齐全 { _pct(stats['field_complete_rate']) } · "
+            f"章条号外泄 { _pct(stats['clause_number_leak_rate']) } · "
+            f"无对应内容时的误报 { _pct(stats['absent_false_alarm_rate']) }</p>"
+            f"<p>思考泄漏 { _pct(stats['thinking_leak_rate']) } · "
+            f"时延中位 {stats['latency_p50_s']} 秒 · "
+            f"发现 {stats['findings']} 条</p>"
+            + _gold_line(stats.get("gold"))
+            + "</section>"
+        )
+    matrix = _matrix(summary, skill_names)
+    details = _details(documents, jobs, skill_names)
+    agreement = summary["agreement"]["mean_jaccard"]
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>基模审查对比</title>
+<style>
+body {{ font-family: "Source Han Sans SC", "Noto Sans SC", sans-serif; margin: 32px; color: #1c1917; background: #fafaf9; }}
+h1 {{ font-size: 28px; margin-bottom: 4px; }}
+.muted {{ color: #57534e; }}
+.grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }}
+.card {{ background: white; border: 1px solid #e7e5e4; padding: 16px 18px; }}
+table {{ border-collapse: collapse; width: 100%; background: white; margin: 16px 0 28px; }}
+th, td {{ border: 1px solid #e7e5e4; padding: 6px 8px; font-size: 13px; vertical-align: top; }}
+th {{ background: #f5f5f4; text-align: left; }}
+.bar {{ height: 8px; background: #1d4ed8; }}
+details {{ background: white; border: 1px solid #e7e5e4; margin: 8px 0; padding: 8px 12px; }}
+</style>
+<h1>基模审查对比</h1>
+<p class="muted">同一份解析文本，14 个 Skill 分开审查。原文可回溯率是发现中的原文能在文档里找到的比例。模型间引用重合 {_pct(agreement)}。</p>
+<div class="grid">{''.join(cards)}</div>
+<h2>Skill × 模型</h2>
+{matrix}
+<h2>分文档</h2>
+{details}
+</html>
+"""
+
+
+def _pct(value):
+    if value is None:
+        return "—"
+    return f"{value * 100:.1f}%"
+
+
+def _gold_line(gold):
+    if not gold:
+        return "<p class='muted'>未提供专家金标，本卡不含精确率 / 召回率。</p>"
+    return (
+        f"<p>相对金标：精确率 {_pct(gold['precision'])}，"
+        f"召回率 {_pct(gold['recall'])}（tp {gold['tp']} / fp {gold['fp']} / fn {gold['fn']}）</p>"
+    )
+
+
+def _matrix(summary, skill_names):
+    models = list(summary["models"])
+    head = "".join(f"<th>{escape(model)}</th>" for model in models)
+    rows = []
+    for skill in skill_names:
+        cells = []
+        for model in models:
+            stat = summary["models"][model]["by_skill"][skill]
+            rate = (stat["grounded"] / stat["findings"]) if stat["findings"] else None
+            width = 0 if rate is None else int(rate * 100)
+            cells.append(
+                "<td>"
+                f"{stat['findings']} 条"
+                f"<div class='bar' style='width:{width}px'></div>"
+                "</td>"
+            )
+        rows.append(f"<tr><th>{escape(skill)}</th>{''.join(cells)}</tr>")
+    return f"<table><tr><th>Skill</th>{head}</tr>{''.join(rows)}</table>"
+
+
+def _details(documents, jobs, skill_names):
+    titles = {doc.doc_id: doc.title for doc in documents}
+    by_doc = {}
+    for job in jobs:
+        by_doc.setdefault(job["doc_id"], {}).setdefault(job["model_id"], {})[job["skill"]] = job
+    blocks = []
+    for doc_id, models in by_doc.items():
+        parts = [f"<details><summary>{escape(titles.get(doc_id) or doc_id)}</summary>"]
+        for model_id, skills in models.items():
+            parts.append(f"<h3>{escape(model_id)}</h3><table><tr><th>Skill</th><th>发现</th></tr>")
+            for skill in skill_names:
+                job = skills.get(skill)
+                if not job:
+                    cell = "未返回"
+                elif job["error"]:
+                    cell = escape(job["error"])
+                elif not job["findings"]:
+                    cell = "无问题"
+                else:
+                    lines = []
+                    for finding in job["findings"][:8]:
+                        if not isinstance(finding, dict):
+                            continue
+                        lines.append(
+                            escape(str(finding.get("location", "")))
+                            + " "
+                            + escape(str(finding.get("problem", ""))[:80])
+                        )
+                    cell = "<br>".join(lines)
+                parts.append(f"<tr><th>{escape(skill)}</th><td>{cell}</td></tr>")
+            parts.append("</table>")
+        parts.append("</details>")
+        blocks.append("".join(parts))
+    return "\n".join(blocks)

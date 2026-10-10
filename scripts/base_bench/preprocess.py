@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""把 data/uploads 里的解析文本整理成可送审的文档。"""
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+HEADING = re.compile(
+    r"^(前言|引言|参考文献|索引|附录\s*[A-ZＡ-Ｚ]|[0-9]{1,2}(?:\.[0-9]{1,2}){0,3})\s+\S"
+)
+
+
+@dataclass
+class Document:
+    doc_id: str
+    path: str
+    title: str
+    text: str
+    outline: list = field(default_factory=list)
+
+    @property
+    def n_chars(self):
+        return len(self.text)
+
+
+def _title_of(text):
+    for line in text.splitlines():
+        line = line.strip()
+        if len(line) >= 4 and not line.startswith("ICS"):
+            return line[:80]
+    return ""
+
+
+def _outline(text, limit):
+    found = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if HEADING.match(stripped):
+            found.append(stripped[:80])
+        if len(found) >= limit:
+            break
+    return found
+
+
+def load_uploads(uploads_dir, max_docs=0, outline_limit=40):
+    """只读 .txt。max_docs 为 0 时全部读入。"""
+    root = Path(uploads_dir)
+    paths = sorted(root.glob("*.txt"))
+    if max_docs and max_docs > 0:
+        paths = paths[:max_docs]
+    documents = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
+        if not text:
+            continue
+        documents.append(
+            Document(
+                doc_id=path.stem,
+                path=str(path),
+                title=_title_of(text),
+                text=text,
+                outline=_outline(text, outline_limit),
+            )
+        )
+    return documents
+
+
+def window(text, start, limit):
+    start = max(0, int(start or 0))
+    limit = max(200, int(limit or 2000))
+    piece = text[start : start + limit]
+    return {
+        "start": start,
+        "end": start + len(piece),
+        "total": len(text),
+        "text": piece,
+    }

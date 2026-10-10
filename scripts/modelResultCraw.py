@@ -200,7 +200,8 @@ def crawl_service(sess, base, svc, args, out_root: Path):
 def main():
     ap = argparse.ArgumentParser(description="审查历史数据爬虫")
     ap.add_argument("--base-url", default=BASE_URL_DEFAULT)
-    ap.add_argument("--out", default="审查数据", help="输出目录")
+    default_out = Path(__file__).resolve().parents[1] / "data" / "审查数据"
+    ap.add_argument("--out", default=str(default_out), help="输出目录")
     ap.add_argument("--services", nargs="*", default=None,
                     help="只抓指定服务 id, 如: --services core prod")
     ap.add_argument("--status", default=None,

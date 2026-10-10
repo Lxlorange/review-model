@@ -1,0 +1,43 @@
+{
+  "paths": {
+    "uploads": "data/uploads",
+    "skills": "refs/reviewagent-dev/skills",
+    "agent_py": "refs/reviewagent-dev/src/core/agent.py",
+    "gb11": "scripts/base_bench/gb11_ch8_ch9.md",
+    "output": "data/bench"
+  },
+  "budgets": {
+    "system_chars": 7000,
+    "gb11_chars": 9000,
+    "skill_chars": 9000,
+    "doc_chars": 6000
+  },
+  "workers": 8,
+  "timeout": 120,
+  "max_rounds": 4,
+  "max_docs": 5,
+  "gold": null,
+  "models": [
+    {
+      "id": "qwen3.6-35b-a3b",
+      "model": "qwen3.6-35b-a3b",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key": "",
+      "extra": {"extra_body": {"enable_thinking": false}}
+    },
+    {
+      "id": "qwen3.8-27b",
+      "model": "qwen3.8-27b",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key": "",
+      "extra": {"extra_body": {"enable_thinking": false}}
+    },
+    {
+      "id": "glm-4.7-flash",
+      "model": "glm-4.7-flash",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key": "",
+      "extra": {"extra_body": {"thinking": {"type": "disabled"}}}
+    }
+  ]
+}
