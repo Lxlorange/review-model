@@ -4,7 +4,7 @@
 import re
 from collections import defaultdict
 
-CLAUSE_NUMBER = re.compile(r"第\s*\d+(?:\.\d+)+\s*条")
+CLAUSE_NUMBER = re.compile(r"第\s*[0-9０-９]+(?:\.[0-9０-９]+)*\s*[条章]")
 TASK_OF_SKILL = {
     "01_essential_elements": "规范性审查",
     "02_structure_numbering": "规范性审查",
@@ -82,7 +82,7 @@ def _gold_hit(finding, gold_items):
     return None
 
 
-def summarize(documents, jobs, skill_names, gold=None):
+def summarize(documents, jobs, skill_names, gold=None, reference_id=None):
     by_doc = {doc.doc_id: doc for doc in documents}
     grouped = defaultdict(list)
     for job in jobs:
@@ -121,7 +121,8 @@ def summarize(documents, jobs, skill_names, gold=None):
                 skill_stat["errors"] += 1
             if row["thinking_leaked"]:
                 leaked += 1
-            document = by_doc[row["doc_id"]].text
+            doc_entry = by_doc.get(row["doc_id"])
+            document = doc_entry.text if doc_entry else ""
             pattern = ABSENT_IF_MISSING.get(row["skill"])
             topic_missing = bool(pattern) and re.search(pattern, document) is None
             if topic_missing:
@@ -166,11 +167,16 @@ def summarize(documents, jobs, skill_names, gold=None):
             "completion_tokens": completion_tokens,
             "by_skill": by_skill,
             "by_task": dict(by_task),
+            "is_reference": model_id == reference_id,
             "gold": _gold_scores(rows, by_doc, gold, model_id) if gold else None,
         }
+    agreement = _agreement(jobs, models, reference_id)
+    per_model_jaccard = agreement.get("per_model") or {}
+    for model_id in model_reports:
+        model_reports[model_id]["jaccard_vs_reference"] = per_model_jaccard.get(model_id)
     return {
         "models": model_reports,
-        "agreement": _agreement(jobs, models),
+        "agreement": agreement,
     }
 
 
@@ -179,11 +185,13 @@ def _gold_scores(rows, by_doc, gold, model_id):
     tp = fp = fn = 0
     for row in rows:
         items = [item for item in gold.get(row["doc_id"], []) if item.get("skill") in (None, "", row["skill"])]
+        doc_entry = by_doc.get(row["doc_id"])
+        document = doc_entry.text if doc_entry else ""
         matched = set()
         for finding in row["findings"]:
             if not isinstance(finding, dict):
                 continue
-            if not _quote_in_doc(_quote(finding), by_doc[row["doc_id"]].text):
+            if not _quote_in_doc(_quote(finding), document):
                 fp += 1
                 continue
             hit = _gold_hit(finding, items)
@@ -202,21 +210,44 @@ def _gold_scores(rows, by_doc, gold, model_id):
     }
 
 
-def _agreement(jobs, models):
+def _jaccard(a, b):
+    """两模型某篇文档上的引用原文重合度。双方都为空时无交集可算，返回 None 跳过。"""
+    union = len(a | b)
+    if not union:
+        return None
+    return len(a & b) / union
+
+
+def _agreement(jobs, models, reference_id=None):
+    """模型间引用原文重合度。有参照模型时算各候选与参照的 Jaccard，否则两两对称。"""
     bucket = defaultdict(lambda: defaultdict(set))
     for job in jobs:
         quotes = {_norm(_quote(item)) for item in job["findings"] if isinstance(item, dict)}
         quotes.discard("")
         bucket[job["doc_id"]][job["model_id"]].update(quotes)
+    if reference_id:
+        per_model = defaultdict(list)
+        for per_doc in bucket.values():
+            ref = per_doc.get(reference_id)
+            if ref is None:
+                continue
+            for name, cand in per_doc.items():
+                if name == reference_id:
+                    continue
+                score = _jaccard(cand, ref)
+                if score is not None:
+                    per_model[name].append(score)
+        averaged = {name: round(sum(v) / len(v), 4) for name, v in per_model.items() if v}
+        overall = round(sum(averaged.values()) / len(averaged), 4) if averaged else None
+        return {"mean_jaccard": overall, "reference": reference_id, "per_model": averaged}
     scores = []
-    for per_model in bucket.values():
-        names = [name for name in models if name in per_model]
+    for per_doc in bucket.values():
+        names = [name for name in models if name in per_doc]
         for left in range(len(names)):
             for right in range(left + 1, len(names)):
-                a = per_model[names[left]]
-                b = per_model[names[right]]
-                union = len(a | b)
-                scores.append((len(a & b) / union) if union else 1.0)
+                score = _jaccard(per_doc[names[left]], per_doc[names[right]])
+                if score is not None:
+                    scores.append(score)
     return {"mean_jaccard": round(sum(scores) / len(scores), 4) if scores else None}
 
 

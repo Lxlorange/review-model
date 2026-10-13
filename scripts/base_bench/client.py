@@ -2,27 +2,58 @@
 """向多个 OpenAI 兼容接口并发发请求，并跑完单 Skill 的工具循环。"""
 
 import json
+import socket
 import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 
 from .prompts import execute_tool
+from .store import job_key
 
 
-def _post(endpoint, payload, timeout):
-    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+_RETRYABLE = (429, 500, 502, 503, 504)
+
+
+@dataclass
+class RequestPolicy:
+    """一次审查请求共用的超时、输出上限与重试策略，避免逐层透传散落参数。"""
+
+    timeout: int = 120
+    max_tokens: int = 4096
+    retries: int = 2
+    retry_sleep: float = 2.0
+
+
+def _post(endpoint, payload, policy):
+    """发一次 chat/completions。限流和瞬时 5xx/超时做退避重试，避免单点抖动拉高错误率。"""
+    url = endpoint["base_url"].rstrip("/") + "/chat/completions"
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
-        endpoint["base_url"].rstrip("/") + "/chat/completions",
-        data=data,
+        url,
+        data=body,
         headers={
             "Authorization": f"Bearer {endpoint['api_key']}",
             "Content-Type": "application/json",
         },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    last = None
+    for attempt in range(max(0, policy.retries) + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=policy.timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code not in _RETRYABLE:
+                raise
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as exc:
+            last = exc
+        if attempt >= policy.retries:
+            break
+        time.sleep(policy.retry_sleep * (2 ** attempt))
+    raise last
 
 
 def _message_text(message):
@@ -44,7 +75,7 @@ def _parse_arguments(raw):
         return {}
 
 
-def review_skill(endpoint, doc, skill, messages, tools, budgets, timeout, max_rounds, book):
+def review_skill(endpoint, doc, skill, messages, tools, budgets, max_rounds, book, policy):
     """一个模型、一篇文档、一个 Skill。工具在本地执行，直到提交或轮次用尽。"""
     started = time.perf_counter()
     trace = []
@@ -64,10 +95,10 @@ def review_skill(endpoint, doc, skill, messages, tools, budgets, timeout, max_ro
                     "messages": history,
                     "tools": tools,
                     "temperature": 0,
-                    "max_tokens": 1200,
+                    "max_tokens": policy.max_tokens,
                     **extra,
                 },
-                timeout,
+                policy,
             )
             choice = body["choices"][0]["message"]
             text, this_leak = _message_text(choice)
@@ -104,7 +135,7 @@ def review_skill(endpoint, doc, skill, messages, tools, budgets, timeout, max_ro
         error = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:300]}"
         findings = []
     except Exception as exc:
-        error = str(exc)
+        error = str(exc) or type(exc).__name__
         findings = []
     return {
         "doc_id": doc.doc_id,
@@ -137,8 +168,9 @@ def _findings_from_text(text):
     return None
 
 
-def run_all(endpoints, documents, skills, message_builder, budgets, workers, timeout, max_rounds, book):
-    """(文档 × 模型 × Skill) 一并提交，由线程池并发打到各自的 API。"""
+def run_all(endpoints, documents, skills, message_builder, budgets, workers, max_rounds, book, policy, skip=None):
+    """(文档 × 模型 × Skill) 一并提交，由线程池并发打到各自的 API。skip 里的组合不再发送。"""
+    skip = skip or set()
     jobs = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = []
@@ -147,6 +179,8 @@ def run_all(endpoints, documents, skills, message_builder, budgets, workers, tim
                 if not endpoint.get("api_key"):
                     continue
                 for skill in skills:
+                    if job_key(endpoint["id"], doc.doc_id, skill.name) in skip:
+                        continue
                     messages, tools = message_builder(doc, skill)
                     futures.append(
                         pool.submit(
@@ -157,9 +191,9 @@ def run_all(endpoints, documents, skills, message_builder, budgets, workers, tim
                             messages,
                             tools,
                             budgets,
-                            timeout,
                             max_rounds,
                             book,
+                            policy,
                         )
                     )
         for future in as_completed(futures):

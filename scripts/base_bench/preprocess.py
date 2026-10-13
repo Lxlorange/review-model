@@ -44,11 +44,11 @@ def _outline(text, limit):
 
 
 def load_uploads(uploads_dir, max_docs=0, outline_limit=40):
-    """只读 .txt。max_docs 为 0 时全部读入。"""
+    """只读 .txt。max_docs 为 0 时全部读入，否则按文件大小分层取样，覆盖短到长。"""
     root = Path(uploads_dir)
-    paths = sorted(root.glob("*.txt"))
-    if max_docs and max_docs > 0:
-        paths = paths[:max_docs]
+    paths = sorted(p for p in root.glob("*.txt") if p.stat().st_size > 0)
+    if 0 < max_docs < len(paths):
+        paths = _sample_paths_by_size(paths, max_docs)
     documents = []
     for path in paths:
         text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
@@ -64,6 +64,15 @@ def load_uploads(uploads_dir, max_docs=0, outline_limit=40):
             )
         )
     return documents
+
+
+def _sample_paths_by_size(paths, k):
+    """按文件字节数排序后等距取 k 个，作为正文长度的近似，避免读入全部文件再丢弃。"""
+    ordered = sorted(paths, key=lambda p: (p.stat().st_size, p.name))
+    if k <= 1:
+        return [ordered[len(ordered) // 2]]
+    indexes = {round(i * (len(ordered) - 1) / (k - 1)) for i in range(k)}
+    return [ordered[i] for i in sorted(indexes)]
 
 
 def window(text, start, limit):

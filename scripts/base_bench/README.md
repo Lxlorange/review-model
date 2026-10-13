@@ -56,7 +56,7 @@
 | 无对应内容时的误报率 | Skill 写明没有附录、图、表或注时返回空数组 | 只统计正文里确实看不到这些标记的情况。这是「不准编造」里能自动检查的一部分 |
 | 思考泄漏率 | 主对比要求关闭思考 | 出现 `reasoning_content` 或 `<think>` 的请求比例，目标是 0 |
 | 时延中位数、token | 同一套上下文下要比谁能在可接受的长度和等待里交卷 | 用来看试验能不能跑完，不单独当质量分 |
-| 模型间原文 Jaccard | 没有金标时看分歧 | 只作参考。重合高也可能是一起错了，不拿它排名 |
+| 模型间原文 Jaccard | 没有金标时看分歧 | 配置了 `reference: true` 的对照模型时，算各候选与对照的重合；否则两两对称。只作参考，不拿它排名 |
 | 精确率、召回率 | 要知道漏报和误报 | 仅当配置了 `gold` 时计算。没有金标就不编造这两个数 |
 
 三类任务和方案里的划分对齐，方便看基模先在哪一类上站不稳：
@@ -71,13 +71,23 @@
 
 ## 怎么执行
 
-在仓库根目录操作。先复制示例配置，填入各模型的 `api_key`。思考开关已经写在 `extra` 里，保持关闭。`max_docs` 为 5 时只取 `data/uploads` 里按文件名排序的前 5 个 txt；要全量就改成 0。
+在仓库根目录操作。先复制示例配置，填入各模型的 `api_key`。思考开关已经写在 `extra` 里，保持关闭。`max_docs` 为 5 时按文件大小分层取样 5 篇（正文长度近似，短到长均匀覆盖，替代按文件名 UUID 排序的随机抽法）；要全量就改成 0。
+
+配置里第四个模型是生产模型 `jiaorong-deepseek-v4-pro`，带 `"reference": true`，作为对照。填了它的 `api_key` 就会一起跑，此时 Jaccard 以它为参照、报告里标「对照」；不填则跳过，Jaccard 退回两两对称。
 
 ```bash
 python scripts/base_bench/run.py --config scripts/base_bench/config.example.json
 ```
 
 没填 `api_key` 的模型会被跳过。一个模型都没填时程序直接退出。
+
+输出长度和重试在配置里：`max_tokens`（默认 4096，统一输出上限）、`retries`（默认 2，对 429/5xx/超时退避重试）、`retry_sleep`（退避基数秒）。跑挂或中途失败，用 `--resume` 续跑，会复用 `data/bench` 下最近一次运行目录、跳过已完成的请求（请保持同一份配置不变）：
+
+```bash
+python scripts/base_bench/run.py --config scripts/base_bench/config.example.json --resume
+```
+
+`--resume 20261012-143000` 可指定某次运行目录名。结束时会在终端打印一张关键指标对照表，`metrics.json` 里仍是全量数字。
 
 结果写到 `data/bench/时间戳/`：
 

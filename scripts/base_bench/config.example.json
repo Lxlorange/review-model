@@ -12,6 +12,9 @@
     "skill_chars": 9000,
     "doc_chars": 6000
   },
+  "max_tokens": 4096,
+  "retries": 2,
+  "retry_sleep": 2.0,
   "workers": 8,
   "timeout": 120,
   "max_rounds": 4,
@@ -38,6 +41,14 @@
       "base_url": "https://open.bigmodel.cn/api/paas/v4",
       "api_key": "",
       "extra": {"extra_body": {"thinking": {"type": "disabled"}}}
+    },
+    {
+      "id": "production",
+      "model": "jiaorong-deepseek-v4-pro",
+      "base_url": "https:///api/compatible/v1",
+      "api_key": "",
+      "extra": {},
+      "reference": true
     }
   ]
 }

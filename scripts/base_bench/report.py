@@ -7,9 +7,10 @@ from html import escape
 def render(documents, jobs, summary, skill_names):
     cards = []
     for model_id, stats in summary["models"].items():
+        ref_label = "（对照）" if stats.get("is_reference") else ""
         cards.append(
             "<section class='card'>"
-            f"<h2>{escape(model_id)}</h2>"
+            f"<h2>{escape(model_id)}{ref_label}</h2>"
             f"<p>Skill 覆盖 { _pct(stats['skill_coverage']) } · "
             f"可解析 { _pct(stats['parse_rate']) } · "
             f"原文可回溯 { _pct(stats['grounding_rate']) }</p>"
@@ -19,12 +20,16 @@ def render(documents, jobs, summary, skill_names):
             f"<p>思考泄漏 { _pct(stats['thinking_leak_rate']) } · "
             f"时延中位 {stats['latency_p50_s']} 秒 · "
             f"发现 {stats['findings']} 条</p>"
+            + _jaccard_line(stats)
             + _gold_line(stats.get("gold"))
             + "</section>"
         )
     matrix = _matrix(summary, skill_names)
     details = _details(documents, jobs, skill_names)
     agreement = summary["agreement"]["mean_jaccard"]
+    ref_note = ""
+    if summary["agreement"].get("reference"):
+        ref_note = f"，以 {escape(summary['agreement']['reference'])} 为对照"
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <meta charset="utf-8">
@@ -42,7 +47,7 @@ th {{ background: #f5f5f4; text-align: left; }}
 details {{ background: white; border: 1px solid #e7e5e4; margin: 8px 0; padding: 8px 12px; }}
 </style>
 <h1>基模审查对比</h1>
-<p class="muted">同一份解析文本，14 个 Skill 分开审查。原文可回溯率是发现中的原文能在文档里找到的比例。模型间引用重合 {_pct(agreement)}。</p>
+<p class="muted">同一份解析文本，14 个 Skill 分开审查。原文可回溯率是发现中的原文能在文档里找到的比例。模型间引用重合 {_pct(agreement)}{ref_note}。</p>
 <div class="grid">{''.join(cards)}</div>
 <h2>Skill × 模型</h2>
 {matrix}
@@ -65,6 +70,13 @@ def _gold_line(gold):
         f"<p>相对金标：精确率 {_pct(gold['precision'])}，"
         f"召回率 {_pct(gold['recall'])}（tp {gold['tp']} / fp {gold['fp']} / fn {gold['fn']}）</p>"
     )
+
+
+def _jaccard_line(stats):
+    jaccard = stats.get("jaccard_vs_reference")
+    if jaccard is None:
+        return ""
+    return f"<p>相对对照模型原文 Jaccard：{_pct(jaccard)}</p>"
 
 
 def _matrix(summary, skill_names):
@@ -111,7 +123,7 @@ def _details(documents, jobs, skill_names):
                         if not isinstance(finding, dict):
                             continue
                         lines.append(
-                            escape(str(finding.get("location", "")))
+                            escape(str(finding.get("chapter") or finding.get("location", "")))
                             + " "
                             + escape(str(finding.get("problem", ""))[:80])
                         )
