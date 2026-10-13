@@ -1,201 +1,118 @@
 # -*- coding: utf-8 -*-
-"""向多个 OpenAI 兼容接口并发发请求，并跑完单 Skill 的工具循环。"""
+"""按候选模型拉起生产审查进程。每个进程只看到自己的文本模型，视觉模型来自 .env。"""
 
 import json
-import socket
+import os
+import subprocess
+import sys
 import time
-import urllib.error
-import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from pathlib import Path
 
-from .prompts import execute_tool
 from .store import job_key
 
-
-_RETRYABLE = (429, 500, 502, 503, 504)
-
-
-@dataclass
-class RequestPolicy:
-    """一次审查请求共用的超时、输出上限与重试策略，避免逐层透传散落参数。"""
-
-    timeout: int = 120
-    max_tokens: int = 4096
-    retries: int = 2
-    retry_sleep: float = 2.0
+ROOT = Path(__file__).resolve().parents[2]
+AGENT_JOB = Path(__file__).resolve().parent / "agent_job.py"
 
 
-def _post(endpoint, payload, policy):
-    """发一次 chat/completions。限流和瞬时 5xx/超时做退避重试，避免单点抖动拉高错误率。"""
-    url = endpoint["base_url"].rstrip("/") + "/chat/completions"
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {endpoint['api_key']}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    last = None
-    for attempt in range(max(0, policy.retries) + 1):
-        try:
-            with urllib.request.urlopen(request, timeout=policy.timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            last = exc
-            if exc.code not in _RETRYABLE:
-                raise
-        except (TimeoutError, socket.timeout, urllib.error.URLError) as exc:
-            last = exc
-        if attempt >= policy.retries:
-            break
-        time.sleep(policy.retry_sleep * (2 ** attempt))
-    raise last
+def _siblings(doc):
+    folder = Path(doc.path).parent
+    pdf = folder / f"{doc.doc_id}.pdf"
+    for suffix in (".docx", ".doc"):
+        word = folder / f"{doc.doc_id}{suffix}"
+        if word.is_file():
+            return (str(pdf) if pdf.is_file() else str(word)), str(word)
+    if pdf.is_file():
+        return str(pdf), None
+    return None, None
 
 
-def _message_text(message):
-    content = message.get("content") or ""
-    if isinstance(content, list):
-        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-    leaked = bool(message.get("reasoning_content")) or ("<think>" in content)
-    return content, leaked
-
-
-def _parse_arguments(raw):
-    if isinstance(raw, dict):
-        return raw
-    if not raw:
-        return {}
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-
-
-def review_skill(endpoint, doc, skill, messages, tools, budgets, max_rounds, book, policy):
-    """一个模型、一篇文档、一个 Skill。工具在本地执行，直到提交或轮次用尽。"""
+def review_document(endpoint, doc, num_runs, work_dir):
+    """一篇文档、一个文本模型，走完整的生产审查。"""
     started = time.perf_counter()
-    trace = []
-    leaked = False
-    usage = {"prompt_tokens": 0, "completion_tokens": 0}
-    findings = None
-    error = ""
-    history = list(messages)
-    try:
-        for _ in range(max_rounds):
-            extra = dict(endpoint.get("extra") or {})
-            extra.update(extra.pop("extra_body", None) or {})
-            body = _post(
-                endpoint,
-                {
-                    "model": endpoint["model"],
-                    "messages": history,
-                    "tools": tools,
-                    "temperature": 0,
-                    "max_tokens": policy.max_tokens,
-                    **extra,
-                },
-                policy,
-            )
-            choice = body["choices"][0]["message"]
-            text, this_leak = _message_text(choice)
-            leaked = leaked or this_leak
-            billed = body.get("usage") or {}
-            usage["prompt_tokens"] += int(billed.get("prompt_tokens") or 0)
-            usage["completion_tokens"] += int(billed.get("completion_tokens") or 0)
-            tool_calls = choice.get("tool_calls") or []
-            history.append(choice)
-            if not tool_calls:
-                findings = _findings_from_text(text)
-                break
-            for call in tool_calls:
-                fn = call.get("function") or {}
-                name = fn.get("name")
-                args = _parse_arguments(fn.get("arguments"))
-                trace.append(name)
-                if name == "submit_findings":
-                    findings = args.get("findings") or []
-                result = execute_tool(name, args, doc, skill, budgets, book)
-                history.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.get("id", name),
-                        "content": result,
-                    }
-                )
-            if findings is not None:
-                break
-        if findings is None:
-            error = "未提交 findings"
-            findings = []
-    except urllib.error.HTTPError as exc:
-        error = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:300]}"
-        findings = []
-    except Exception as exc:
-        error = str(exc) or type(exc).__name__
-        findings = []
+    data_dir = Path(work_dir) / endpoint["id"] / doc.doc_id
+    data_dir.mkdir(parents=True, exist_ok=True)
+    result_path = data_dir / "result.json"
+    spec_path = data_dir / "spec.json"
+    log_path = data_dir / "run.log"
+    doc_path, location_doc_path = _siblings(doc)
+    spec = {
+        "job_id": uuid.uuid4().hex,
+        "file_name": f"{doc.doc_id}.txt",
+        "file_content": Path(doc.path).read_text(encoding="utf-8", errors="replace"),
+        "doc_path": doc_path,
+        "location_doc_path": location_doc_path,
+        "num_runs": num_runs,
+        "data_dir": str(data_dir),
+        "result_path": str(result_path),
+    }
+    spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    env = os.environ.copy()
+    env["MODEL_NAME"] = endpoint["model"]
+    env["API_BASE_URL"] = endpoint["base_url"]
+    env["API_KEYS"] = endpoint["api_key"]
+    env["DATA_DIR"] = str(data_dir)
+    env["MODEL_ENABLE_THINKING"] = ""
+    env["FORWARD_TARGET_URL"] = ""
+    env["PYTHONIOENCODING"] = "utf-8"
+    extra = endpoint.get("extra") or {}
+    env["MODEL_EXTRA_BODY"] = json.dumps(extra, ensure_ascii=False) if extra else ""
+    print(f"开始 {endpoint['id']}  {doc.doc_id}", flush=True)
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.run(
+            [sys.executable, str(AGENT_JOB), str(spec_path)],
+            cwd=str(ROOT),
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    if result_path.is_file():
+        try:
+            payload = json.loads(result_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            payload = {"status": "failed", "error": "结果不是合法 JSON", "findings": []}
+    else:
+        payload = {"status": "failed", "error": f"进程退出码 {proc.returncode}，没有写出结果", "findings": []}
+    if proc.returncode != 0 and not payload.get("error"):
+        payload["error"] = f"进程退出码 {proc.returncode}，详见 {log_path.name}"
+    findings = payload.get("findings") or []
+    usage = payload.get("usage") or {}
+    print(
+        f"结束 {endpoint['id']}  {doc.doc_id}  {payload.get('status')}  发现 {len(findings)} 条",
+        flush=True,
+    )
     return {
         "doc_id": doc.doc_id,
         "model_id": endpoint["id"],
-        "skill": skill.name,
         "findings": findings if isinstance(findings, list) else [],
-        "tool_trace": trace,
-        "thinking_leaked": leaked,
+        "skills_requested": payload.get("skills_requested") or [],
+        "tools": payload.get("tools") or [],
+        "thinking_leaked": bool(payload.get("thinking_leaked")),
         "latency_s": round(time.perf_counter() - started, 3),
-        "usage": usage,
-        "error": error,
-        "parsed": findings is not None and not error,
+        "usage": {
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("completion_tokens") or 0),
+            "vl_tokens": int(usage.get("vl_tokens") or 0),
+        },
+        "error": payload.get("error") or "",
+        "parsed": payload.get("status") == "completed" and not payload.get("error"),
+        "location_note": payload.get("location_note") or "",
+        "report_path": payload.get("report_path") or "",
     }
 
 
-def _findings_from_text(text):
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        start, end = text.find("["), text.rfind("]")
-        if start < 0 or end <= start:
-            return None
-    try:
-        payload = json.loads(text[start : end + 1])
-    except json.JSONDecodeError:
-        return None
-    if isinstance(payload, list):
-        return payload
-    if isinstance(payload, dict):
-        return payload.get("findings") or []
-    return None
-
-
-def run_all(endpoints, documents, skills, message_builder, budgets, workers, max_rounds, book, policy, skip=None):
-    """(文档 × 模型 × Skill) 一并提交，由线程池并发打到各自的 API。skip 里的组合不再发送。"""
+def run_all(endpoints, documents, num_runs, work_dir, workers, skip=None):
+    """文档 × 模型 并发。skip 里是已经成功的 (模型, 文档)。"""
     skip = skip or set()
     jobs = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = []
         for doc in documents:
             for endpoint in endpoints:
-                if not endpoint.get("api_key"):
+                if job_key(endpoint["id"], doc.doc_id) in skip:
                     continue
-                for skill in skills:
-                    if job_key(endpoint["id"], doc.doc_id, skill.name) in skip:
-                        continue
-                    messages, tools = message_builder(doc, skill)
-                    futures.append(
-                        pool.submit(
-                            review_skill,
-                            endpoint,
-                            doc,
-                            skill,
-                            messages,
-                            tools,
-                            budgets,
-                            max_rounds,
-                            book,
-                            policy,
-                        )
-                    )
+                futures.append(pool.submit(review_document, endpoint, doc, num_runs, work_dir))
         for future in as_completed(futures):
             jobs.append(future.result())
     return jobs

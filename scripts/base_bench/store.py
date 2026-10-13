@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""按模型、文档、Skill 分目录落盘。"""
+"""按模型、文档落盘一次完整审查。"""
 
 import json
 from datetime import datetime
 from pathlib import Path
 
 
-def job_key(model_id, doc_id, skill):
-    """一次审查任务的 (模型, 文档, Skill) 主键；续跑跳过与落盘路径共用，避免字段漂移。"""
-    return (model_id, doc_id, skill)
+def job_key(model_id, doc_id):
+    """一次完整审查的 (模型, 文档) 主键。续跑和落盘都用它。"""
+    return (model_id, doc_id)
 
 
 class RunStore:
@@ -23,13 +23,13 @@ class RunStore:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
 
-    def job_path(self, model_id, doc_id, skill):
-        return self.root / "by_model" / model_id / doc_id / f"{skill}.json"
+    def job_path(self, model_id, doc_id):
+        return self.root / "by_model" / model_id / f"{doc_id}.json"
 
     def load_jobs(self):
-        """续跑时把已落盘的请求结果读回来，用于跳过已完成项并重算指标。"""
+        """续跑时把已落盘的审查结果读回来，用于跳过已完成项并重算指标。"""
         jobs = []
-        for path in self.root.glob("by_model/*/*/*.json"):
+        for path in self.root.glob("by_model/*/*.json"):
             try:
                 jobs.append(json.loads(path.read_text(encoding="utf-8")))
             except (json.JSONDecodeError, OSError):
@@ -37,7 +37,7 @@ class RunStore:
         return jobs
 
     def save_job(self, job):
-        path = self.job_path(job["model_id"], job["doc_id"], job["skill"])
+        path = self.job_path(job["model_id"], job["doc_id"])
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
@@ -45,10 +45,11 @@ class RunStore:
     def save_document_view(self, doc_id, jobs):
         by_model = {}
         for job in jobs:
-            by_model.setdefault(job["model_id"], {})[job["skill"]] = {
+            by_model[job["model_id"]] = {
                 "findings": job["findings"],
                 "error": job["error"],
                 "parsed": job["parsed"],
+                "skills_requested": job.get("skills_requested") or [],
             }
         return self.write_json(Path("by_document") / f"{doc_id}.json", by_model)
 

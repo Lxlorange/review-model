@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""从审查结果计算可复核的量化指标。没有专家金标时不编造精确率。"""
+"""从完整审查结果计算可复核的指标。生产报告是金标。"""
 
 import re
 from collections import defaultdict
+from pathlib import Path
 
 CLAUSE_NUMBER = re.compile(r"第\s*[0-9０-９]+(?:\.[0-9０-９]+)*\s*[条章]")
 TASK_OF_SKILL = {
@@ -27,6 +28,8 @@ ABSENT_IF_MISSING = {
     "12_tables": r"表\s*[A-ZＡ-Ｚ]?\s*\d",
     "14_notes_examples_footnotes": r"(?:^|\n)\s*注\s*[:：\d]",
 }
+SKILL_RE = re.compile(r"(?:0[1-9]|1[0-4])_[a-z0-9_]+")
+_REPORT_FIELD = re.compile(r"^- \*\*(.+?)\*\*[：:]\s*(.*)$")
 
 
 def _norm(text):
@@ -82,6 +85,63 @@ def _gold_hit(finding, gold_items):
     return None
 
 
+def _skills_in_finding(finding):
+    return set(SKILL_RE.findall(str(finding.get("skill_used") or "")))
+
+
+def _requested(row, skill_names):
+    names = set(row.get("skills_requested") or []) & set(skill_names)
+    if names:
+        return names
+    for finding in row.get("findings") or []:
+        if isinstance(finding, dict):
+            names.update(_skills_in_finding(finding))
+    return names & set(skill_names)
+
+
+def _has_tool(row, name):
+    return name in (row.get("tools") or [])
+
+
+def load_production_gold(report_dir, doc_ids):
+    """生产报告就是金标。按文档 id 读取「问题原文」。"""
+    root = Path(report_dir)
+    gold = {}
+    if not root.is_dir():
+        return gold
+    wanted = set(doc_ids)
+    for path in root.glob("*.md"):
+        if path.stem not in wanted:
+            continue
+        items = _parse_report(path.read_text(encoding="utf-8", errors="replace"))
+        if items:
+            gold[path.stem] = items
+    return gold
+
+
+def _parse_report(text):
+    items = []
+    for chunk in re.split(r"\n(?=#### \d+\. )", text):
+        if not chunk.startswith("####"):
+            continue
+        fields = {}
+        for line in chunk.splitlines():
+            matched = _REPORT_FIELD.match(line.strip())
+            if matched:
+                fields[matched.group(1)] = matched.group(2).strip()
+        quote = fields.get("问题原文", "")
+        if len(_norm(quote)) < 4:
+            continue
+        items.append(
+            {
+                "quote": quote,
+                "problem": fields.get("存在的问题", ""),
+                "chapter": fields.get("所处章节", ""),
+            }
+        )
+    return items
+
+
 def summarize(documents, jobs, skill_names, gold=None, reference_id=None):
     by_doc = {doc.doc_id: doc for doc in documents}
     grouped = defaultdict(list)
@@ -101,59 +161,85 @@ def summarize(documents, jobs, skill_names, gold=None, reference_id=None):
     for model_id in models:
         rows = per_model[model_id]
         docs = {row["doc_id"] for row in rows}
-        covered = defaultdict(set)
         finding_n = grounded = complete = clause_leaks = 0
+        reviewed = visual = located = 0
         absent_cases = absent_false = 0
         errors = leaked = 0
+        parallel_n = coverage_n = supplement_n = 0
         latencies = []
-        prompt_tokens = completion_tokens = 0
+        prompt_tokens = completion_tokens = vl_tokens = 0
         by_skill = {name: {"jobs": 0, "findings": 0, "grounded": 0, "errors": 0} for name in skill_names}
         by_task = defaultdict(lambda: {"findings": 0, "grounded": 0})
+        skill_cover = []
         for row in rows:
-            covered[row["doc_id"]].add(row["skill"])
+            requested = _requested(row, skill_names)
+            skill_cover.append(len(requested) / len(skill_names) if skill_names else 0)
+            for name in requested:
+                by_skill[name]["jobs"] += 1
             latencies.append(row["latency_s"])
-            prompt_tokens += row["usage"].get("prompt_tokens", 0)
-            completion_tokens += row["usage"].get("completion_tokens", 0)
-            skill_stat = by_skill[row["skill"]]
-            skill_stat["jobs"] += 1
+            usage = row.get("usage") or {}
+            prompt_tokens += usage.get("prompt_tokens", 0)
+            completion_tokens += usage.get("completion_tokens", 0)
+            vl_tokens += usage.get("vl_tokens", 0)
             if row["error"]:
                 errors += 1
-                skill_stat["errors"] += 1
             if row["thinking_leaked"]:
                 leaked += 1
+            if _has_tool(row, "run_subagents_parallel"):
+                parallel_n += 1
+            if _has_tool(row, "assess_coverage"):
+                coverage_n += 1
+            if _has_tool(row, "supplement_review"):
+                supplement_n += 1
             doc_entry = by_doc.get(row["doc_id"])
             document = doc_entry.text if doc_entry else ""
-            pattern = ABSENT_IF_MISSING.get(row["skill"])
-            topic_missing = bool(pattern) and re.search(pattern, document) is None
-            if topic_missing:
+            present = set()
+            for finding in row["findings"]:
+                if not isinstance(finding, dict):
+                    continue
+                present.update(_skills_in_finding(finding))
+            for name, pattern in ABSENT_IF_MISSING.items():
+                if re.search(pattern, document):
+                    continue
                 absent_cases += 1
-                if row["findings"]:
+                if name in present:
                     absent_false += 1
-            task_name = TASK_OF_SKILL.get(row["skill"], "规范性审查")
             for finding in row["findings"]:
                 if not isinstance(finding, dict):
                     continue
                 finding_n += 1
-                skill_stat["findings"] += 1
-                by_task[task_name]["findings"] += 1
-                if _quote_in_doc(_quote(finding), document):
+                names = _skills_in_finding(finding) or set()
+                hit_ground = _quote_in_doc(_quote(finding), document)
+                if finding.get("review_confidence"):
+                    reviewed += 1
+                if finding.get("vl_confidence") or finding.get("vl_note"):
+                    visual += 1
+                if finding.get("location"):
+                    located += 1
+                if hit_ground:
                     grounded += 1
-                    skill_stat["grounded"] += 1
-                    by_task[task_name]["grounded"] += 1
                 if _complete(finding):
                     complete += 1
                 blob = f"{finding.get('problem', '')}{finding.get('suggestion', '')}"
                 if CLAUSE_NUMBER.search(blob):
                     clause_leaks += 1
-        skill_cover = []
-        for doc_id in docs:
-            hit = len(covered[doc_id] & set(skill_names))
-            skill_cover.append(hit / len(skill_names))
+                for name in names:
+                    if name not in by_skill:
+                        continue
+                    by_skill[name]["findings"] += 1
+                    task_name = TASK_OF_SKILL.get(name, "规范性审查")
+                    by_task[task_name]["findings"] += 1
+                    if hit_ground:
+                        by_skill[name]["grounded"] += 1
+                        by_task[task_name]["grounded"] += 1
         parsed = sum(1 for row in rows if row["parsed"])
         model_reports[model_id] = {
             "jobs": len(rows),
             "documents": len(docs),
             "skill_coverage": _rate(sum(skill_cover), len(skill_cover)),
+            "parallel_rate": _rate(parallel_n, len(rows)),
+            "coverage_check_rate": _rate(coverage_n, len(rows)),
+            "supplement_rate": _rate(supplement_n, len(rows)),
             "parse_rate": _rate(parsed, len(rows)),
             "error_rate": _rate(errors, len(rows)),
             "thinking_leak_rate": _rate(leaked, len(rows)),
@@ -161,14 +247,18 @@ def summarize(documents, jobs, skill_names, gold=None, reference_id=None):
             "grounding_rate": _rate(grounded, finding_n),
             "field_complete_rate": _rate(complete, finding_n),
             "clause_number_leak_rate": _rate(clause_leaks, finding_n),
+            "review_rate": _rate(reviewed, finding_n),
+            "vision_rate": _rate(visual, finding_n),
+            "location_rate": _rate(located, finding_n),
             "absent_false_alarm_rate": _rate(absent_false, absent_cases),
             "latency_p50_s": _percentile(latencies, 0.5),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
+            "vl_tokens": vl_tokens,
             "by_skill": by_skill,
             "by_task": dict(by_task),
             "is_reference": model_id == reference_id,
-            "gold": _gold_scores(rows, by_doc, gold, model_id) if gold else None,
+            "gold": _gold_scores(rows, by_doc, gold) if gold else None,
         }
     agreement = _agreement(jobs, models, reference_id)
     per_model_jaccard = agreement.get("per_model") or {}
@@ -180,11 +270,15 @@ def summarize(documents, jobs, skill_names, gold=None, reference_id=None):
     }
 
 
-def _gold_scores(rows, by_doc, gold, model_id):
-    """gold: {doc_id: [{"quote": "...", "skill": "..."}]}"""
+def _gold_scores(rows, by_doc, gold):
+    """gold: {doc_id: [{"quote": "..."}]}，来自已有生产报告。"""
     tp = fp = fn = 0
+    used = 0
     for row in rows:
-        items = [item for item in gold.get(row["doc_id"], []) if item.get("skill") in (None, "", row["skill"])]
+        items = gold.get(row["doc_id"]) or []
+        if not items:
+            continue
+        used += 1
         doc_entry = by_doc.get(row["doc_id"])
         document = doc_entry.text if doc_entry else ""
         matched = set()
@@ -207,6 +301,7 @@ def _gold_scores(rows, by_doc, gold, model_id):
         "tp": tp,
         "fp": fp,
         "fn": fn,
+        "documents": used,
     }
 
 
