@@ -263,7 +263,7 @@ def verify_page(doc_path: str, question: str, page: int = 0, model: str = None):
     vl_base = os.environ.get("VL_API_BASE_URL") or os.environ.get("API_BASE_URL", "")
     vl_keys_env = os.environ.get("VL_API_KEYS", "")
     vl_api_keys = [k.strip() for k in vl_keys_env.split(",") if k.strip()] if vl_keys_env else None
-    client = LightAIClient(base_url=vl_base, api_keys=vl_api_keys)
+    client = LightAIClient(base_url=vl_base, api_keys=vl_api_keys, trace_kind="vision")
 
     messages = [
         {

@@ -7,8 +7,10 @@
 """
 
 import argparse
+import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -196,6 +198,76 @@ def _print_summary(summary):
         )
 
 
+def _print_verdict(summary):
+    """按与生产报告的 F1 排序，生产对照模型排除在外。"""
+    reference = summary["agreement"].get("reference")
+    scored = []
+    for name, metrics in summary["models"].items():
+        gold = metrics.get("gold") or {}
+        precision, recall = gold.get("precision"), gold.get("recall")
+        if name == reference or precision is None or recall is None:
+            continue
+        f1 = 2 * precision * recall / (precision + recall) if (precision + recall) else 0.0
+        scored.append((f1, name, precision, recall, gold.get("documents", 0)))
+    if not scored:
+        print("\n没有可对标的生产报告，看上面的对照表自行判断。")
+        return
+    scored.sort(reverse=True)
+    print(f"\n结论，按与生产报告的 F1 排序，{scored[0][4]} 篇有生产报告：")
+    for rank, (f1, name, precision, recall, _) in enumerate(scored, 1):
+        print(f"  {rank}. {name}  F1 {_pct(f1)}  精确率 {_pct(precision)}  召回率 {_pct(recall)}")
+    print(f"  最优：{scored[0][1]}")
+
+
+def _trace_path(run_root, model_id, doc_id):
+    return Path(run_root) / model_id / f"{doc_id}.trace.jsonl"
+
+
+def _clock(ts):
+    return datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+
+
+def _tokens(entry):
+    usage = entry["usage"]
+    return f"输入 {usage.get('prompt_tokens', 0)} 输出 {usage.get('completion_tokens', 0)}"
+
+
+def _total_tokens(entry):
+    return int(entry["usage"].get("total_tokens") or 0)
+
+
+def _note(entry):
+    """这一步模型在干什么。"""
+    if entry.get("error"):
+        return "失败 " + " ".join(entry["error"].split())
+    choices = (entry.get("response") or {}).get("choices") or [{}]
+    message = choices[0].get("message") or {}
+    names = [call["function"]["name"] for call in message.get("tool_calls") or []]
+    if names:
+        return "调用 " + ", ".join(names)
+    content = " ".join((message.get("content") or "").split())
+    return "返回 " + content[:80] if content else "返回空"
+
+
+def _print_trace(model_id, doc_id, run_root, show=None):
+    path = _trace_path(run_root, model_id, doc_id)
+    entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    calls = [entry for entry in entries if entry["kind"] not in ("job_start", "request")]
+
+    print(f"trace {path}")
+    print(f"模型 {model_id}  文档 {doc_id}")
+    print(f"模型调用 {len(calls)} 次，失败 {sum(1 for e in calls if e.get('error'))} 次，"
+          f"合计 {sum(_total_tokens(e) for e in calls)} token")
+    print()
+    for index, entry in enumerate(calls, 1):
+        elapsed = f"{entry['elapsed_ms'] / 1000:.1f}s"
+        print(f"{index:>4}  {_clock(entry['ts'])}  {entry['kind']:<7}  {elapsed:>7}  "
+              f"{_tokens(entry)}  {_note(entry)}")
+    if show is not None:
+        print()
+        print(json.dumps(calls[show - 1], ensure_ascii=False, indent=2, default=str))
+
+
 def main():
     parser = argparse.ArgumentParser(description="用生产审查链路对比候选基模")
     parser.add_argument(
@@ -205,21 +277,49 @@ def main():
         default=None,
         help="续跑：复用 data/bench 下最近一次运行目录并跳过已完成文档，可指定运行目录名",
     )
+    parser.add_argument(
+        "--trace",
+        nargs=2,
+        metavar=("模型", "文档"),
+        help="查看某次审查的逐次模型调用 trace（谁调的、耗时、token、报错）",
+    )
+    parser.add_argument(
+        "--run",
+        default="",
+        help="--trace 用：指定运行目录名，默认 data/bench 下最近一次",
+    )
+    parser.add_argument(
+        "--show",
+        type=int,
+        default=None,
+        help="--trace 用：展开第 N 条调用的完整输入和输出",
+    )
     args = parser.parse_args()
     _load_env(ENV_PATH)
+
+    # 看 trace 不需要任何运行依赖和 API key，所以放在 _require_runtime 之前。
+    if args.trace:
+        output_root = ROOT / os.environ.get("BENCH_OUTPUT", "data/bench")
+        run_name = _resolve_resume(output_root, args.run)
+        _print_trace(args.trace[0], args.trace[1], output_root / run_name, show=args.show)
+        return
+
     _require_runtime()
 
     uploads = ROOT / os.environ.get("BENCH_UPLOADS", "data/uploads")
     output = ROOT / os.environ.get("BENCH_OUTPUT", "data/bench")
     gold_dir = ROOT / os.environ.get("BENCH_GOLD_REPORTS", "data/审查数据/prod_生产 5001/报告")
     max_docs = _env_int("BENCH_MAX_DOCS", 5)
+    min_bytes = _env_int("BENCH_MIN_BYTES", 2000)
     workers = _env_int("BENCH_WORKERS", 1)
     num_runs = _env_int("DEFAULT_NUM_RUNS", 2)
 
-    documents = load_uploads(uploads, max_docs=max_docs)
+    # 只从有生产报告的文档里取样，这样每篇都能对标，样本量也不会被残片稀释
+    gold_ids = {path.stem for path in gold_dir.glob("*.md")}
+    documents = load_uploads(uploads, max_docs=max_docs, min_bytes=min_bytes, only=gold_ids or None)
     endpoints = _endpoints()
     if not documents:
-        raise SystemExit(f"{uploads} 中没有可用 txt")
+        raise SystemExit(f"{uploads} 里没有不小于 {min_bytes} 字节且有生产报告的 txt")
     if not endpoints:
         raise SystemExit("没有可运行的模型。请在 .env 里至少填写一把文本模型 API key。")
 
@@ -229,50 +329,36 @@ def main():
     else:
         print(f"LibreOffice 路径当前不可用：{lo or '（未配置）'}。pdf 转 docx 做字符定位时会再找一遍。")
     print(f"视觉模型：{os.environ.get('VL_MODEL_NAME')}  {os.environ.get('VL_API_BASE_URL')}")
-    print(f"文档 {len(documents)} 篇，外层审查轮数 {num_runs}，并发 {workers}")
+    print(f"文档 {len(documents)} 篇（候选 {len(gold_ids)} 篇有生产报告，且不小于 {min_bytes} 字节），"
+          f"外层审查轮数 {num_runs}，并发 {workers}")
 
     store = RunStore(output, stamp=_resolve_resume(output, args.resume) if args.resume is not None else None)
     existing_jobs = store.load_jobs() if args.resume is not None else []
     done = {job_key(job["model_id"], job["doc_id"]) for job in existing_jobs if job.get("parsed") and not job.get("error")}
     reference_id = next((item["id"] for item in endpoints if item.get("reference")), None)
 
-    new_jobs = run_all(
-        endpoints,
-        documents,
-        num_runs,
-        store.root / "agent_data",
-        workers,
-        skip=done,
-    )
+    new_jobs = run_all(endpoints, documents, num_runs, store, workers, skip=done)
     fresh = {(job["model_id"], job["doc_id"]) for job in new_jobs}
     jobs = [job for job in existing_jobs if (job["model_id"], job["doc_id"]) not in fresh] + new_jobs
     gold = load_production_gold(gold_dir, [doc.doc_id for doc in documents])
 
     for job in new_jobs:
         store.save_job(job)
-    by_doc = {}
-    for job in jobs:
-        by_doc.setdefault(job["doc_id"], []).append(job)
-    for doc_id, rows in by_doc.items():
-        store.save_document_view(doc_id, rows)
 
     summary = summarize(documents, jobs, SKILL_NAMES, gold, reference_id)
+    summary["run"] = {
+        "documents": [doc.doc_id for doc in documents],
+        "models": [item["id"] for item in endpoints],
+        "skills": SKILL_NAMES,
+        "reference": reference_id,
+        "num_runs": num_runs,
+        "vl_model": os.environ.get("VL_MODEL_NAME"),
+    }
     store.write_json("metrics.json", summary)
-    store.write_json(
-        "manifest.json",
-        {
-            "documents": [doc.doc_id for doc in documents],
-            "models": [item["id"] for item in endpoints],
-            "skills": SKILL_NAMES,
-            "reference": reference_id,
-            "num_runs": num_runs,
-            "vl_model": os.environ.get("VL_MODEL_NAME"),
-            "gold_documents": sorted(gold),
-        },
-    )
     html_path = store.save_html(render(documents, jobs, summary, SKILL_NAMES))
     print(html_path)
     _print_summary(summary)
+    _print_verdict(summary)
 
 
 if __name__ == "__main__":

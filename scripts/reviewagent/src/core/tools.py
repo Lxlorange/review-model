@@ -533,6 +533,11 @@ def _record_sub_usage(usage: dict):
     except Exception:
         pass
 
+# 子代理并发上限。每种子代理要跑一两轮完整 agent 循环，不限并发会瞬间打爆 RPM。
+SUBAGENT_CONCURRENCY = 2
+_subagent_slots = threading.Semaphore(SUBAGENT_CONCURRENCY)
+
+
 def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = True) -> str:
     """
     并行运行多个 subagent 进行审查。
@@ -667,7 +672,8 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             if _parent_trajectory:
                 from core.trajectory import set_thread_trajectory
                 set_thread_trajectory(_parent_trajectory)
-            result = call_agent(task, skills, model=model, runs=(2 if use_ensemble else 1), _otel_tracer=_parent_otel_tracer)
+            with _subagent_slots:
+                result = call_agent(task, skills, model=model, runs=(2 if use_ensemble else 1), _otel_tracer=_parent_otel_tracer)
             results[idx] = result
             # 收集子 agent trajectory 路径
             from core.trajectory import get_thread_sub_path
@@ -2185,7 +2191,8 @@ def review_finding(findings_json: str = "", doc_path: str = None, key_index: int
     MAX_CHARS = 40000
     if len(doc_content) > MAX_CHARS:
         doc_content = doc_content[:MAX_CHARS] + "\n\n[...文档过长，已截断]"
-    with ThreadPoolExecutor(max_workers=min(len(data), 5)) as executor:
+    # 并发压到 2：一次五路请求容易撞上硅基流动的 RPM 限流
+    with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [
             executor.submit(_review_one_finding, f, doc_content, key_index, seed)
             for f in data

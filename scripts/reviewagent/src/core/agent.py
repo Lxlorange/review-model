@@ -609,14 +609,29 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
         return lambda: stop.set()
 
     active_tools = tools if tools is not None else ALL_TOOLS
-    
+
     MAX_API_FAILURES = 2
     api_failure_count = 0
-    
+
+    # 工具调用总次数上限。内容太少的文档上模型会一直调工具空转，
+    # 见过 91 字节的文档烧掉 108 次调用。到上限就撤掉工具，逼它直接给结论。
+    MAX_TOOL_CALLS = int(os.environ.get("MAX_AGENT_TOOL_CALLS", "80"))
+    tool_calls_used = 0
+
     while True:
         try:
             _do_heartbeat()
-            
+
+            if active_tools is not None and tool_calls_used >= MAX_TOOL_CALLS:
+                active_tools = None
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        f"工具调用已达上限（{MAX_TOOL_CALLS} 次）。不要再调用任何工具，"
+                        "直接基于已经掌握的信息输出最终的审查结论。"
+                    ),
+                })
+
             _stop_hb = _start_api_heartbeat()
             try:
                 response = _client.chat.completions.create(
@@ -707,6 +722,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
             messages.append(assistant_msg)
             
             for tc in msg.tool_calls:
+                tool_calls_used += 1
                 name = tc.function.name
                 original_args = tc.function.arguments
                 args, parse_error = try_parse_json(original_args)

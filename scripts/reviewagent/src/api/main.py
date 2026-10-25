@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core import trace
 from core.tools import (
     session_create,
     session_save_content,
@@ -1373,7 +1374,8 @@ def _review_findings(findings: list, doc_content: str, job_id: str, doc_path: st
     _review_with_vl = _wrap_with_tracer(review_finding_with_vl)
 
     # Stage 1: 复查 agent 逐条独立复核（并行）
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    # 并发压到 2：一次十几路请求会直接撞上硅基流动的 RPM 限流
+    with ThreadPoolExecutor(max_workers=2) as executor:
         future_to_idx = {}
         for i, f in enumerate(findings):
             count = f.get("multi_run_count", 1)
@@ -1480,6 +1482,15 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
     if num_runs is None:
         num_runs = settings.default_num_runs
     from core.agent import agent_loop, SYSTEM_PROMPT
+
+    # 逐次模型调用的 trace，写入 {DATA_DIR}/traces/{job_id}.jsonl
+    trace.start_trace(
+        job_id,
+        settings.data_dir,
+        file_name=file_name,
+        model=os.environ.get("MODEL_NAME"),
+        base_url=os.environ.get("API_BASE_URL"),
+    )
 
     # OTel: 初始化 tracer，整个任务共享一个 traceId
     otel_tracer = init_tracer(service_name="standard-review-agent")
@@ -1877,6 +1888,8 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
             created_at=_now(),
             updated_at=_now(),
         )
+    finally:
+        trace.finish_trace()
 
 
 @app.post("/api/v1/external/review/submit", status_code=202)

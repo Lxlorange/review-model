@@ -76,6 +76,15 @@ temp/
 # --- Downloaded datasets (large, regenerable) ---
 data/
 
+# reviewagent 的运行产物：会话轨迹、审查报告、外部任务、逐次模型调用 trace。
+# 都是跑一次就重生成的，不入库。
+scripts/reviewagent/sessions/
+scripts/reviewagent/reports/
+scripts/reviewagent/tasks/
+
+# 逐次模型调用的 trace（DATA_DIR/traces/*.jsonl），单文件可能几十 MB
+*.jsonl
+
 # 基模对比的接口结果，可再跑
 eval/results/
 

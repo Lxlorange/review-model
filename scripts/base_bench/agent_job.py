@@ -120,6 +120,8 @@ def main():
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "vl_tokens": 0},
         "location_note": "",
         "report_path": "",
+        # 逐次模型调用的 trace，由 reviewagent 的 core/trace.py 写入（DATA_DIR/traces）。
+        "trace_path": str(Path(spec["data_dir"]) / "traces" / f"{spec['job_id']}.jsonl"),
     }
     try:
         doc_path = spec.get("doc_path") or None

@@ -16,7 +16,10 @@ import logging
 import os
 import json
 import re
+import time
 from typing import Optional, List, Dict, Any, Iterator
+
+from core import trace
 
 
 logger = logging.getLogger(__name__)
@@ -35,6 +38,9 @@ except ImportError:
 
 
 _global_client: Optional["LightAIClient"] = None
+
+# 撞限流后在同一把 key 上退避重试的基数，秒。第 n 次重试等 RATE_LIMIT_DELAY * n。
+RATE_LIMIT_DELAY = 5
 
 
 def get_api_keys() -> List[str]:
@@ -161,6 +167,19 @@ def _parse_inline_tool_calls(msg_data: Dict[str, Any]):
     return tool_calls, cleaned_content
 
 
+def _record_trace(kind, model, base_url, messages, started, response=None, usage=None, error=""):
+    trace.record(
+        kind=kind,
+        model=model,
+        base_url=base_url,
+        messages=messages,
+        response=response,
+        usage=usage,
+        error=error,
+        elapsed_ms=(time.monotonic() - started) * 1000,
+    )
+
+
 class ChatCompletions:
     def __init__(self, client: "LightAIClient"):
         self._client = client
@@ -222,23 +241,28 @@ class ChatCompletions:
                     if key not in ("model", "messages", "tools"):
                         payload[key] = value
 
+        trace_kind = self._client.trace_kind
+        trace_base_url = self._client.base_url
+
         keys_attempted = []
         max_retries_per_key = 2
         retry_delay = 2
-        
+
         while True:
             current_key = self._client.get_current_key()
             key_masked = current_key[:8] + "..." if len(current_key) > 8 else current_key
-            
+
             if key_masked not in keys_attempted:
                 keys_attempted.append(key_masked)
-            
+
             headers = {
                 "Authorization": f"Bearer {current_key}",
                 "Content-Type": "application/json",
             }
-            
+
             for retry_count in range(max_retries_per_key + 1):
+                attempt_started = time.monotonic()
+                trace.request_sent(trace_kind, model, trace_base_url)
                 try:
                     with httpx.Client(timeout=600.0, trust_env=False) as http_client:
                         response = http_client.post(
@@ -291,27 +315,38 @@ class ChatCompletions:
                         
                         usage = data.get("usage", {})
                         resp_model = data.get("model", "")
+                        _record_trace(trace_kind, resp_model or model, trace_base_url, messages,
+                                      attempt_started, response=data, usage=usage)
                         return ChatCompletionResponse(choices, usage=usage, model=resp_model)
                     
                     elif response.status_code in [429, 499]:
-                        error_reasons = {
-                            429: "Rate limit exceeded",
-                            499: "Token usage limited",
-                        }
-                        reason = error_reasons.get(response.status_code, f"HTTP {response.status_code}")
-                        
-                        import time
+                        reason = {429: "Rate limit exceeded", 499: "Token usage limited"}[response.status_code]
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
                         key_short = current_key[:10] if len(current_key) > 10 else current_key
-                        
-                        print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), Key: {key_short}..., switching to next key...\033[0m")
-                        
+
+                        # 限流先在同一把 key 上退避重试。只有一把 key 时切 key 是无解的，
+                        # 立刻抛错会让所有后续调用连环失败。
+                        if retry_count < max_retries_per_key:
+                            wait = RATE_LIMIT_DELAY * (retry_count + 1)
+                            print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), "
+                                  f"Key: {key_short}..., {wait} 秒后重试同一把 key...\033[0m")
+                            time.sleep(wait)
+                            continue
+
+                        print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), "
+                              f"Key: {key_short}..., 重试已用尽，切换下一把 key...\033[0m")
+
                         if not self._client.next_key():
-                            raise Exception(
+                            exhausted = (
                                 f"[{timestamp}] All API keys exhausted. Tried keys: {keys_attempted}\n"
                                 f"Last error: {response.status_code} - {reason}, Key: {key_short}..."
                             )
-                        
+                            _record_trace(trace_kind, model, trace_base_url, messages, attempt_started,
+                                          error=exhausted)
+                            raise Exception(exhausted)
+
+                        _record_trace("key_fallback", model, trace_base_url, messages, attempt_started,
+                                      error=f"{reason}（HTTP {response.status_code}），切换到下一个 key")
                         break
                     
                     elif 500 <= response.status_code < 600:
@@ -323,7 +358,6 @@ class ChatCompletions:
                         }
                         reason = error_reasons.get(response.status_code, f"HTTP {response.status_code}")
                         
-                        import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
                         key_short = current_key[:10] if len(current_key) > 10 else current_key
                         
@@ -336,21 +370,25 @@ class ChatCompletions:
                             print(f"\033[33m[{timestamp}] [API Key] Trying next key...\033[0m")
                             
                             if not self._client.next_key():
-                                raise Exception(
+                                exhausted = (
                                     f"[{timestamp}] All API keys exhausted or failed. Tried keys: {keys_attempted}\n"
                                     f"Last error: {response.status_code} - {reason}, Key: {key_short}..."
                                 )
-                            
+                                _record_trace(trace_kind, model, trace_base_url, messages,
+                                              attempt_started, error=exhausted)
+                                raise Exception(exhausted)
+
                             break
                     
                     else:
-                        import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
                         key_short = current_key[:10] if len(current_key) > 10 else current_key
-                        raise Exception(f"[{timestamp}] API Error: {response.status_code} - {response.text}, Key: {key_short}...")
+                        fatal = f"[{timestamp}] API Error: {response.status_code} - {response.text}, Key: {key_short}..."
+                        _record_trace(trace_kind, model, trace_base_url, messages, attempt_started,
+                                      error=fatal)
+                        raise Exception(fatal)
                         
                 except httpx.TimeoutException:
-                    import time
                     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
                     key_short = current_key[:10] if len(current_key) > 10 else current_key
                     
@@ -363,11 +401,14 @@ class ChatCompletions:
                         print(f"\033[33m[{timestamp}] [API Key] Trying next key...\033[0m")
                         
                         if not self._client.next_key():
-                            raise Exception(
+                            exhausted = (
                                 f"[{timestamp}] All API keys exhausted or timed out. Tried keys: {keys_attempted}\n"
                                 f"Last error: API request timed out after {max_retries_per_key + 1} attempts per key, Key: {key_short}..."
                             )
-                        
+                            _record_trace(trace_kind, model, trace_base_url, messages,
+                                          attempt_started, error=exhausted)
+                            raise Exception(exhausted)
+
                         break
                 
                 except Exception as e:
@@ -375,12 +416,15 @@ class ChatCompletions:
 
 
 class LightAIClient:
-    def __init__(self, base_url: str = None, api_keys: List[str] = None, start_index: int = 0):
+    def __init__(self, base_url: str = None, api_keys: List[str] = None, start_index: int = 0,
+                 trace_kind: str = "chat"):
         if not HTTPX_AVAILABLE:
             raise ImportError("httpx is required. Install with: pip install httpx")
-        
+
         self.base_url = base_url or os.environ.get("API_BASE_URL")
-        
+        # trace 里区分文本调用和视觉调用，默认文本。
+        self.trace_kind = trace_kind
+
         if api_keys:
             self._api_keys = api_keys
         else:

@@ -17,7 +17,7 @@
 
 ## 怎么执行
 
-在仓库根目录。先安装依赖，再打开 `.env`，只填四把 API key：`DASHSCOPE_API_KEY`、`ZHIPU_API_KEY`、`PRODUCTION_API_KEY`、`VL_API_KEYS`。留空的文本模型会跳过。视觉 key 必填。
+在仓库根目录。先安装依赖，再打开 `.env`，只填四把 API key：`DASHSCOPE_API_KEY`、`ZHIPU_API_KEY`、`PRODUCTION_API_KEY`、`VL_API_KEYS`。留空的文本模型会跳过。视觉 key 必填。两个 Qwen 模型和视觉模型都走硅基流动，`DASHSCOPE_API_BASE` 已指向 `https://api.siliconflow.cn/v1`。
 
 ```bash
 pip install -r scripts/reviewagent/requirements.txt
@@ -45,4 +45,21 @@ python scripts/base_bench/run.py --resume
 | 精确率、召回率 | 相对 `BENCH_GOLD_REPORTS` 里同名生产报告的「问题原文」 |
 | 模型间 Jaccard | 填了生产对照 key 时，以对照模型为参照 |
 
-结果写到 `data/bench/时间戳/`：`metrics.json`、`report.html`，以及每个模型每篇文档在 `agent_data/` 下的轨迹、报告和日志。
+结果写到 `data/bench/时间戳/`，一个模型一个目录，每个模型下每篇文档三样东西并排：
+
+```
+20261016-145203/
+  metrics.json                      所有指标和结论
+  report.html                       汇总页
+  qwen3.6-35b-a3b/
+    2c5b1153-....md                 审查报告
+    2c5b1153-....trace.jsonl        这一篇的逐次模型调用
+    2c5b1153-....job.json           findings、耗时、token、错误
+  _work/                            reviewagent 的中间产物，一般不用看
+```
+
+跑完回看某一篇的模型调用过程：
+
+```bash
+python scripts/base_bench/run.py --trace qwen3.6-35b-a3b 2c5b1153-...
+```

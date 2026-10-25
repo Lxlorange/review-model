@@ -1,5 +1,14 @@
 # -*- coding: utf-8 -*-
-"""按模型、文档落盘一次完整审查。"""
+"""一次运行的落盘布局。
+
+    <stamp>/
+      metrics.json                     所有指标和结论
+      report.html                      汇总页
+      <模型>/<文档>.md                  审查报告
+      <模型>/<文档>.trace.jsonl         逐次模型调用
+      <模型>/<文档>.job.json            findings、耗时、token、错误
+      _work/<模型>/<文档>/              reviewagent 自己的中间产物
+"""
 
 import json
 from datetime import datetime
@@ -15,43 +24,43 @@ class RunStore:
     def __init__(self, output_root, stamp=None):
         stamp = stamp or datetime.now().strftime("%Y%m%d-%H%M%S")
         self.root = Path(output_root) / stamp
+        self.work = self.root / "_work"
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def write_json(self, relative, payload):
-        path = self.root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    def model_dir(self, model_id):
+        path = self.root / model_id
+        path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def work_dir(self, model_id, doc_id):
+        """交给 reviewagent 当 DATA_DIR 的工作目录。"""
+        return self.work / model_id / doc_id
+
     def job_path(self, model_id, doc_id):
-        return self.root / "by_model" / model_id / f"{doc_id}.json"
+        return self.model_dir(model_id) / f"{doc_id}.job.json"
+
+    def report_path(self, model_id, doc_id):
+        return self.model_dir(model_id) / f"{doc_id}.md"
+
+    def trace_path(self, model_id, doc_id):
+        return self.model_dir(model_id) / f"{doc_id}.trace.jsonl"
 
     def load_jobs(self):
         """续跑时把已落盘的审查结果读回来，用于跳过已完成项并重算指标。"""
         jobs = []
-        for path in self.root.glob("by_model/*/*.json"):
-            try:
-                jobs.append(json.loads(path.read_text(encoding="utf-8")))
-            except (json.JSONDecodeError, OSError):
-                continue
+        for path in self.root.glob("*/*.job.json"):
+            jobs.append(json.loads(path.read_text(encoding="utf-8")))
         return jobs
 
     def save_job(self, job):
         path = self.job_path(job["model_id"], job["doc_id"])
-        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
 
-    def save_document_view(self, doc_id, jobs):
-        by_model = {}
-        for job in jobs:
-            by_model[job["model_id"]] = {
-                "findings": job["findings"],
-                "error": job["error"],
-                "parsed": job["parsed"],
-                "skills_requested": job.get("skills_requested") or [],
-            }
-        return self.write_json(Path("by_document") / f"{doc_id}.json", by_model)
+    def write_json(self, name, payload):
+        path = self.root / name
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return path
 
     def save_html(self, html):
         path = self.root / "report.html"
