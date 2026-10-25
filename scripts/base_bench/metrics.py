@@ -76,11 +76,27 @@ def _percentile(values, ratio):
     return round(ordered[index], 3)
 
 
+def _bigrams(text):
+    norm = _norm(text)
+    return {norm[i:i + 2] for i in range(len(norm) - 1)} if len(norm) >= 2 else set()
+
+
+def _similar(a, b):
+    """字符二元组包含率。表格金标只有问题描述，没有原文，只能按描述近似匹配。"""
+    left, right = _bigrams(a), _bigrams(b)
+    if not left or not right:
+        return False
+    return len(left & right) / min(len(left), len(right)) >= 0.5
+
+
 def _gold_hit(finding, gold_items):
     quote = _norm(_quote(finding))
+    problem = _field(finding, "problem")
     for item in gold_items:
         needle = _norm(item.get("quote"))
         if len(needle) >= 4 and (needle in quote or quote in needle):
+            return item
+        if _similar(problem, item.get("problem") or item.get("quote") or ""):
             return item
     return None
 
@@ -120,6 +136,7 @@ def load_production_gold(report_dir, doc_ids):
 
 
 def _parse_report(text):
+    """生产报告有两种格式：#### 小节，或「问题清单」表格。都要能读。"""
     items = []
     for chunk in re.split(r"\n(?=#### \d+\. )", text):
         if not chunk.startswith("####"):
@@ -137,6 +154,52 @@ def _parse_report(text):
                 "quote": quote,
                 "problem": fields.get("存在的问题", ""),
                 "chapter": fields.get("所处章节", ""),
+            }
+        )
+    if items:
+        return items
+    return _parse_tables(text)
+
+
+def _parse_tables(text):
+    """读「| # | 章节 | 问题 | ... |」问题清单。表格报告没有原文列，用问题列做匹配。"""
+    items = []
+    header = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            header = None
+            continue
+        if not line.startswith("|"):
+            header = None
+            continue
+        cells = [cell.strip().strip("*").strip() for cell in line.strip("|").split("|")]
+        if not cells:
+            continue
+        if header is None:
+            if cells[0] == "#" and any("问题" in cell for cell in cells):
+                header = cells
+            continue
+        if all(set(cell) <= set("-: ") for cell in cells):
+            continue
+        if not cells[0].isdigit():
+            continue
+
+        def column(*names):
+            for name in names:
+                for index, title in enumerate(header):
+                    if name in title and index < len(cells):
+                        return cells[index]
+            return ""
+
+        quote = column("问题原文", "问题简述", "问题描述", "问题")
+        if len(_norm(quote)) < 4:
+            continue
+        items.append(
+            {
+                "quote": quote,
+                "problem": quote,
+                "chapter": column("章节", "位置"),
             }
         )
     return items

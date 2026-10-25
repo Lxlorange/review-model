@@ -17,14 +17,14 @@
 
 ## 怎么执行
 
-在仓库根目录。先安装依赖，再打开 `.env`，只填四把 API key：`DASHSCOPE_API_KEY`、`ZHIPU_API_KEY`、`PRODUCTION_API_KEY`、`VL_API_KEYS`。留空的文本模型会跳过。视觉 key 必填。两个 Qwen 模型和视觉模型都走硅基流动，`DASHSCOPE_API_BASE` 已指向 `https://api.siliconflow.cn/v1`。
+在仓库根目录。先安装依赖，再打开 `.env`，只填三把 API key：`DASHSCOPE_API_KEY`、`PRODUCTION_API_KEY`、`VL_API_KEYS`。留空的文本模型会跳过。视觉 key 必填。两个 Qwen 模型和视觉模型都走硅基流动，`DASHSCOPE_API_BASE` 已指向 `https://api.siliconflow.cn/v1`。GLM-4.7-Flash 免费档的限流扛不住这套并发，这一轮先不跑。
 
 ```bash
 pip install -r scripts/reviewagent/requirements.txt
 python scripts/base_bench/run.py
 ```
 
-`BENCH_MAX_DOCS` 默认 5，按文件大小分层取样。要全量就改成 0。`BENCH_WORKERS` 默认 1，因为一篇文档就是一整次生产审查。
+`BENCH_MAX_DOCS` 默认 5，按文件大小分层取样。要全量就改成 0。`BENCH_WORKERS` 默认 1，因为一篇文档就是一整次生产审查。`BENCH_MODELS` 可以只跑指定模型（逗号分隔）；`BENCH_MAX_DOC_BYTES` 大于 0 时跳过超大文档，先拿一轮快速对照。`API_TIMEOUT_S` 控制单次请求超时，`SUBAGENT_CONCURRENCY` 控制子代理并发。
 
 中断后可以续跑，已成功的文档不会重跑：
 

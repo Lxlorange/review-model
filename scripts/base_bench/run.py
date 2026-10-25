@@ -54,8 +54,6 @@ def _env_int(name, default):
 def _endpoints():
     dashscope = os.environ.get("DASHSCOPE_API_KEY", "").strip()
     dash_url = os.environ.get("DASHSCOPE_API_BASE", "https://dashscope.aliyuncs.com/compatible-mode/v1").strip()
-    zhipu = os.environ.get("ZHIPU_API_KEY", "").strip()
-    zhipu_url = os.environ.get("ZHIPU_API_BASE", "https://open.bigmodel.cn/api/paas/v4").strip()
     production = os.environ.get("PRODUCTION_API_KEY", "").strip()
     production_url = os.environ.get(
         "PRODUCTION_API_BASE", "https:///api/compatible/v1"
@@ -78,14 +76,6 @@ def _endpoints():
             False,
         ),
         (
-            "glm-4.7-flash",
-            os.environ.get("GLM_MODEL", "glm-4.7-flash"),
-            zhipu_url,
-            zhipu,
-            {"thinking": {"type": "disabled"}},
-            False,
-        ),
-        (
             "production",
             os.environ.get("PRODUCTION_MODEL", "jiaorong-deepseek-v4-pro"),
             production_url,
@@ -94,8 +84,11 @@ def _endpoints():
             True,
         ),
     ]
+    only = {item.strip() for item in os.environ.get("BENCH_MODELS", "").split(",") if item.strip()}
     usable = []
     for model_id, model, base_url, api_key, extra, reference in specs:
+        if only and model_id not in only:
+            continue
         if not api_key:
             print(f"跳过 {model_id}：.env 里没有对应的 API key")
             continue
@@ -268,6 +261,23 @@ def _print_trace(model_id, doc_id, run_root, show=None):
         print(json.dumps(calls[show - 1], ensure_ascii=False, indent=2, default=str))
 
 
+def _finalize(store, documents, jobs, gold, reference_id, model_ids, num_runs):
+    summary = summarize(documents, jobs, SKILL_NAMES, gold, reference_id)
+    summary["run"] = {
+        "documents": [doc.doc_id for doc in documents],
+        "models": model_ids,
+        "skills": SKILL_NAMES,
+        "reference": reference_id,
+        "num_runs": num_runs,
+        "vl_model": os.environ.get("VL_MODEL_NAME"),
+    }
+    store.write_json("metrics.json", summary)
+    html_path = store.save_html(render(documents, jobs, summary, SKILL_NAMES))
+    print(html_path)
+    _print_summary(summary)
+    _print_verdict(summary)
+
+
 def main():
     parser = argparse.ArgumentParser(description="用生产审查链路对比候选基模")
     parser.add_argument(
@@ -278,6 +288,11 @@ def main():
         help="续跑：复用 data/bench 下最近一次运行目录并跳过已完成文档，可指定运行目录名",
     )
     parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="不跑模型，按已落盘的 job.json 重算指标",
+    )
+    parser.add_argument(
         "--trace",
         nargs=2,
         metavar=("模型", "文档"),
@@ -286,7 +301,7 @@ def main():
     parser.add_argument(
         "--run",
         default="",
-        help="--trace 用：指定运行目录名，默认 data/bench 下最近一次",
+        help="--trace / --summary 用：指定运行目录名，默认 data/bench 下最近一次",
     )
     parser.add_argument(
         "--show",
@@ -304,22 +319,37 @@ def main():
         _print_trace(args.trace[0], args.trace[1], output_root / run_name, show=args.show)
         return
 
-    _require_runtime()
-
     uploads = ROOT / os.environ.get("BENCH_UPLOADS", "data/uploads")
     output = ROOT / os.environ.get("BENCH_OUTPUT", "data/bench")
     gold_dir = ROOT / os.environ.get("BENCH_GOLD_REPORTS", "data/审查数据/prod_生产 5001/报告")
     max_docs = _env_int("BENCH_MAX_DOCS", 5)
     min_bytes = _env_int("BENCH_MIN_BYTES", 2000)
+    max_bytes = _env_int("BENCH_MAX_DOC_BYTES", 0)
     workers = _env_int("BENCH_WORKERS", 1)
     num_runs = _env_int("DEFAULT_NUM_RUNS", 2)
 
     # 只从有生产报告的文档里取样，这样每篇都能对标，样本量也不会被残片稀释
     gold_ids = {path.stem for path in gold_dir.glob("*.md")}
-    documents = load_uploads(uploads, max_docs=max_docs, min_bytes=min_bytes, only=gold_ids or None)
-    endpoints = _endpoints()
+    doc_filter = {item.strip() for item in os.environ.get("BENCH_DOCS", "").split(",") if item.strip()}
+    only = (gold_ids & doc_filter) if doc_filter else (gold_ids or None)
+    documents = load_uploads(
+        uploads, max_docs=max_docs, min_bytes=min_bytes, only=only, max_bytes=max_bytes
+    )
     if not documents:
-        raise SystemExit(f"{uploads} 里没有不小于 {min_bytes} 字节且有生产报告的 txt")
+        raise SystemExit(f"{uploads} 里没有符合字节数范围且有生产报告的 txt")
+
+    if args.summary:
+        run_name = _resolve_resume(output, args.run)
+        store = RunStore(output, stamp=run_name)
+        jobs = store.load_jobs()
+        model_ids = sorted({job["model_id"] for job in jobs})
+        reference_id = "production" if "production" in model_ids else None
+        gold = load_production_gold(gold_dir, [doc.doc_id for doc in documents])
+        _finalize(store, documents, jobs, gold, reference_id, model_ids, num_runs)
+        return
+
+    _require_runtime()
+    endpoints = _endpoints()
     if not endpoints:
         raise SystemExit("没有可运行的模型。请在 .env 里至少填写一把文本模型 API key。")
 
@@ -329,7 +359,8 @@ def main():
     else:
         print(f"LibreOffice 路径当前不可用：{lo or '（未配置）'}。pdf 转 docx 做字符定位时会再找一遍。")
     print(f"视觉模型：{os.environ.get('VL_MODEL_NAME')}  {os.environ.get('VL_API_BASE_URL')}")
-    print(f"文档 {len(documents)} 篇（候选 {len(gold_ids)} 篇有生产报告，且不小于 {min_bytes} 字节），"
+    size_note = f"{min_bytes}–{max_bytes} 字节" if max_bytes else f"不小于 {min_bytes} 字节"
+    print(f"文档 {len(documents)} 篇（候选 {len(gold_ids)} 篇有生产报告，且 {size_note}），"
           f"外层审查轮数 {num_runs}，并发 {workers}")
 
     store = RunStore(output, stamp=_resolve_resume(output, args.resume) if args.resume is not None else None)
@@ -337,28 +368,15 @@ def main():
     done = {job_key(job["model_id"], job["doc_id"]) for job in existing_jobs if job.get("parsed") and not job.get("error")}
     reference_id = next((item["id"] for item in endpoints if item.get("reference")), None)
 
+    # run_all 每完成一个 (模型, 文档) 就落盘 job.json，中断后 --resume 才能跳过。
     new_jobs = run_all(endpoints, documents, num_runs, store, workers, skip=done)
     fresh = {(job["model_id"], job["doc_id"]) for job in new_jobs}
     jobs = [job for job in existing_jobs if (job["model_id"], job["doc_id"]) not in fresh] + new_jobs
     gold = load_production_gold(gold_dir, [doc.doc_id for doc in documents])
-
-    for job in new_jobs:
-        store.save_job(job)
-
-    summary = summarize(documents, jobs, SKILL_NAMES, gold, reference_id)
-    summary["run"] = {
-        "documents": [doc.doc_id for doc in documents],
-        "models": [item["id"] for item in endpoints],
-        "skills": SKILL_NAMES,
-        "reference": reference_id,
-        "num_runs": num_runs,
-        "vl_model": os.environ.get("VL_MODEL_NAME"),
-    }
-    store.write_json("metrics.json", summary)
-    html_path = store.save_html(render(documents, jobs, summary, SKILL_NAMES))
-    print(html_path)
-    _print_summary(summary)
-    _print_verdict(summary)
+    _finalize(
+        store, documents, jobs, gold, reference_id,
+        [item["id"] for item in endpoints], num_runs,
+    )
 
 
 if __name__ == "__main__":

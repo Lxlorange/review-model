@@ -1457,7 +1457,7 @@ def _review_findings(findings: list, doc_content: str, job_id: str, doc_path: st
     return findings, _review_vl_usage
 
 
-def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1, run_idx: int = 0, heartbeat_callback=None, trajectory: 'TrajectoryRecorder' = None, _otel_tracer: 'Tracer' = None) -> list:
+def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1, run_idx: int = 0, heartbeat_callback=None, trajectory: 'TrajectoryRecorder' = None, _otel_tracer: 'Tracer' = None, doc_path: str = None) -> list:
     """运行单次 agent 审查并提取 findings。
 
     Returns:
@@ -1465,8 +1465,10 @@ def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1
     """
     from core.agent import agent_loop
     from core.trajectory import TrajectoryRecorder
+    from core.tools import set_current_doc_path
     if _otel_tracer:
         set_tracer(_otel_tracer)
+    set_current_doc_path(doc_path)
     seed = 42
     key_index = _assign_key_index()
 
@@ -1582,6 +1584,7 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                         _heartbeat,
                         run_traj,
                         otel_tracer,
+                        str(upload_path),
                     )] = i
 
                 all_runs_findings = []
@@ -1623,7 +1626,9 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                     logger.warning("保存第 %d 轮轨迹失败: %s", i, e)
         else:
             from core.trajectory import TrajectoryRecorder
+            from core.tools import set_current_doc_path
             key_index = _assign_key_index()
+            set_current_doc_path(str(upload_path))
             traj = TrajectoryRecorder(session_id=job_id, model=os.environ.get("MODEL_NAME"), auto_save=True)
             agent_loop(messages_template, verbose=False, heartbeat_callback=_heartbeat, key_index=key_index, seed=42, trajectory=traj, _otel_tracer=otel_tracer)
             traj.mark_ended()

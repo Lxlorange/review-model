@@ -126,7 +126,10 @@ def review_document(endpoint, doc, num_runs, store):
 
 
 def run_all(endpoints, documents, num_runs, store, workers, skip=None):
-    """文档 × 模型 并发。skip 里是已经成功的 (模型, 文档)。"""
+    """文档 × 模型 并发。skip 里是已经成功的 (模型, 文档)。
+
+    每个组合一完成就落盘 job.json，中断后 --resume 能直接跳过。
+    """
     skip = skip or set()
     jobs = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -137,5 +140,7 @@ def run_all(endpoints, documents, num_runs, store, workers, skip=None):
                     continue
                 futures.append(pool.submit(review_document, endpoint, doc, num_runs, store))
         for future in as_completed(futures):
-            jobs.append(future.result())
+            job = future.result()
+            store.save_job(job)
+            jobs.append(job)
     return jobs

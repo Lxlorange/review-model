@@ -17,6 +17,7 @@ import os
 import json
 import re
 import time
+import threading
 from typing import Optional, List, Dict, Any, Iterator
 
 from core import trace
@@ -40,7 +41,37 @@ except ImportError:
 _global_client: Optional["LightAIClient"] = None
 
 # 撞限流后在同一把 key 上退避重试的基数，秒。第 n 次重试等 RATE_LIMIT_DELAY * n。
-RATE_LIMIT_DELAY = 5
+RATE_LIMIT_DELAY = float(os.environ.get("RATE_LIMIT_DELAY", "5"))
+
+# 进程级限流冷却：任一请求撞 429 后，所有线程一起等，避免并发线程轮番撞墙。
+_rate_guard = threading.Lock()
+_rate_cooldown_until = 0.0
+
+
+def _wait_rate_cooldown():
+    while True:
+        with _rate_guard:
+            wait = _rate_cooldown_until - time.monotonic()
+        if wait <= 0:
+            return
+        time.sleep(min(wait, 2.0))
+
+
+def _note_rate_limit(wait_s):
+    global _rate_cooldown_until
+    with _rate_guard:
+        _rate_cooldown_until = max(_rate_cooldown_until, time.monotonic() + wait_s)
+
+
+def _retry_after_seconds(response, default):
+    """优先按服务端 Retry-After 等，最长 120 秒。"""
+    raw = (response.headers.get("Retry-After") or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1.0, min(float(raw), 120.0))
+    except ValueError:
+        return default
 
 
 def get_api_keys() -> List[str]:
@@ -245,8 +276,9 @@ class ChatCompletions:
         trace_base_url = self._client.base_url
 
         keys_attempted = []
-        max_retries_per_key = 2
-        retry_delay = 2
+        max_retries_per_key = int(os.environ.get("API_MAX_RETRIES_PER_KEY", "2"))
+        retry_delay = float(os.environ.get("API_RETRY_DELAY", "2"))
+        request_timeout = float(os.environ.get("API_TIMEOUT_S", "600"))
 
         while True:
             current_key = self._client.get_current_key()
@@ -261,10 +293,11 @@ class ChatCompletions:
             }
 
             for retry_count in range(max_retries_per_key + 1):
+                _wait_rate_cooldown()
                 attempt_started = time.monotonic()
                 trace.request_sent(trace_kind, model, trace_base_url)
                 try:
-                    with httpx.Client(timeout=600.0, trust_env=False) as http_client:
+                    with httpx.Client(timeout=request_timeout, trust_env=False) as http_client:
                         response = http_client.post(
                             url,
                             headers=headers,
@@ -325,12 +358,12 @@ class ChatCompletions:
                         key_short = current_key[:10] if len(current_key) > 10 else current_key
 
                         # 限流先在同一把 key 上退避重试。只有一把 key 时切 key 是无解的，
-                        # 立刻抛错会让所有后续调用连环失败。
+                        # 立刻抛错会让所有后续调用连环失败。冷却对进程内所有线程生效。
+                        wait = _retry_after_seconds(response, RATE_LIMIT_DELAY * (retry_count + 1))
+                        _note_rate_limit(wait)
                         if retry_count < max_retries_per_key:
-                            wait = RATE_LIMIT_DELAY * (retry_count + 1)
                             print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), "
-                                  f"Key: {key_short}..., {wait} 秒后重试同一把 key...\033[0m")
-                            time.sleep(wait)
+                                  f"Key: {key_short}..., {wait:.0f} 秒后重试同一把 key...\033[0m")
                             continue
 
                         print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), "

@@ -43,17 +43,20 @@ def _outline(text, limit):
     return found
 
 
-def load_uploads(uploads_dir, max_docs=0, min_bytes=2000, only=None, outline_limit=40):
+def load_uploads(uploads_dir, max_docs=0, min_bytes=2000, only=None, outline_limit=40, max_bytes=0):
     """只读 .txt。max_docs 为 0 时全部读入，否则按文件大小分层取样，覆盖短到长。
 
     min_bytes 以下当作解析失败的残片丢掉。uploads 里有解析只剩两句话的文件，
     模型在上面会一直调工具空转，还产不出任何有效结论。
     only 给定时只从中取，一般传有生产报告的文档 id，这样每篇都能对标。
+    max_bytes 大于 0 时排除超大文档，用于先跑一轮快速对照。
     """
     root = Path(uploads_dir)
     paths = sorted(
         p for p in root.glob("*.txt")
-        if p.stat().st_size >= min_bytes and (only is None or p.stem in only)
+        if p.stat().st_size >= min_bytes
+        and (not max_bytes or p.stat().st_size <= max_bytes)
+        and (only is None or p.stem in only)
     )
     if 0 < max_docs < len(paths):
         paths = _sample_paths_by_size(paths, max_docs)

@@ -534,8 +534,53 @@ def _record_sub_usage(usage: dict):
         pass
 
 # 子代理并发上限。每种子代理要跑一两轮完整 agent 循环，不限并发会瞬间打爆 RPM。
-SUBAGENT_CONCURRENCY = 2
+# 撞限流的供应商可以调低，例如 SUBAGENT_CONCURRENCY=1。
+SUBAGENT_CONCURRENCY = max(1, int(os.environ.get("SUBAGENT_CONCURRENCY", "2")))
 _subagent_slots = threading.Semaphore(SUBAGENT_CONCURRENCY)
+
+# 当前任务的文档路径。supplement_review 等工具用它读原文，避免模型把全文写进工具参数。
+_local.doc_path = ""
+
+
+def set_current_doc_path(path):
+    """由审查入口写入；线程本地，避免同进程多任务互相覆盖。"""
+    _local.doc_path = str(path) if path else ""
+
+
+def get_current_doc_path():
+    return getattr(_local, "doc_path", "") or os.environ.get("CURRENT_DOC_PATH", "")
+
+
+def _read_document_text(path):
+    """按后缀读待审文本，docx/doc/pdf/txt 都支持。"""
+    p = Path(path)
+    if p.suffix.lower() == ".docx":
+        from infrastructure.docx_parser import read_docx
+        return read_docx(str(p))
+    if p.suffix.lower() == ".doc":
+        from infrastructure.docx_parser import read_doc
+        return read_doc(str(p))
+    if p.suffix.lower() == ".pdf":
+        try:
+            import pdfplumber
+            lines = []
+            with pdfplumber.open(str(p)) as pdf:
+                for page in pdf.pages:
+                    text = page.extract_text() or ""
+                    if text.strip():
+                        lines.append(text)
+            return "\n".join(lines)
+        except ImportError:
+            from PyPDF2 import PdfReader
+            with open(str(p), "rb") as f:
+                return "\n".join(page.extract_text() or "" for page in PdfReader(f).pages)
+    try:
+        return p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        try:
+            return p.read_text(encoding="gbk")
+        except UnicodeDecodeError:
+            return p.read_text(encoding="latin-1")
 
 
 def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = True) -> str:
@@ -654,6 +699,7 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     # Capture thread-local state for worker threads
     _parent_key_index = _get_key_index()
     _parent_seed = _get_seed()
+    _parent_doc_path = get_current_doc_path()
     _parent_trajectory = None
     _parent_otel_tracer = get_tracer()
     try:
@@ -665,6 +711,7 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     def worker(idx: int, task: str, skills: list = None, model: str = None, use_ensemble: bool = False):
         try:
             _set_key_index(_parent_key_index)
+            set_current_doc_path(_parent_doc_path)
             import hashlib as _hl
             seed_source = f"{task}|{'_'.join(skills) if skills else ''}"
             worker_seed = int(_hl.md5(seed_source.encode()).hexdigest(), 16) % (2**31)
@@ -1456,7 +1503,7 @@ HELPER_TOOLS = [
         "type": "function",
         "function": {
             "name": "supplement_review",
-            "description": "Run a focused review on specific checklist items of a skill. Use this when assess_coverage shows unchecked items. Pass the skill name and which checklist item IDs to re-check. Returns findings JSON for only those items.",
+            "description": "Run a focused review on specific checklist items of a skill. Use this when assess_coverage shows unchecked items. Pass the skill name, which checklist item IDs to re-check, and doc_path. The document text is read from doc_path by the harness - do NOT put the document text in doc_content. Returns findings JSON for only those items.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1466,9 +1513,10 @@ HELPER_TOOLS = [
                         "items": {"type": "integer"},
                         "description": "Checklist item IDs to review (e.g. [3, 4])",
                     },
-                    "doc_content": {"type": "string", "description": "Document content to review"},
+                    "doc_path": {"type": "string", "description": "待审文档路径（推荐）。省略时用当前任务的文件路径。"},
+                    "doc_content": {"type": "string", "description": "仅在没有 doc_path 时使用。不要在这里重写整篇文档。"},
                 },
-                "required": ["skill_name", "checklist_item_ids", "doc_content"],
+                "required": ["skill_name", "checklist_item_ids"],
             },
         },
     },
@@ -2078,10 +2126,11 @@ def supplement_review(
     skill_name: str,
     checklist_item_ids: list = None,
     doc_content: str = "",
+    doc_path: str = None,
 ) -> str:
     """
     Run a focused review on specific checklist items of a skill.
-    
+
     Use this when assess_coverage shows unchecked items.
     Returns findings JSON for only those items.
     """
@@ -2095,6 +2144,18 @@ def supplement_review(
 
     if checklist_item_ids is None:
         checklist_item_ids = []
+
+    if not doc_content:
+        resolved = doc_path or get_current_doc_path()
+        if resolved:
+            try:
+                doc_content = _read_document_text(resolved)
+            except Exception as e:
+                return json.dumps({"error": f"读取文档失败: {e}"})
+    if not doc_content:
+        return json.dumps({
+            "error": "缺少文档内容。请传 doc_path（推荐），不要重写整篇文档。"
+        })
 
     skill_text = skill_store.get_skill(skill_name)
     if skill_text is None:

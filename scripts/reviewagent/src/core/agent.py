@@ -301,7 +301,7 @@ This returns:
 
 ```
 while missed_skills or unchecked_items exist:
-    → Call supplement_review(skill_name, [item_ids]) for each gap
+    → Call supplement_review(skill_name, [item_ids], doc_path=<doc_path>) for each gap
     → Merge the new findings
     → Re-run assess_coverage(findings_path=...) to re-check
     → If no new coverage gained (stuck), break and proceed
@@ -872,7 +872,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
             error_msg = "\n".join(error_msg_parts)
             
             messages.append({
-                "role": "system",
+                "role": "user",
                 "content": error_msg
             })
             
