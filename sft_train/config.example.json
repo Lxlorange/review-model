@@ -1,0 +1,20 @@
+{
+  "clean_dir": "data/sft/clean",
+  "run_dir": "data/sft/train",
+  "model_name_or_path": "",
+  "template": "",
+  "cutoff_len": 8192,
+  "epochs": 2,
+  "learning_rate": 2e-5,
+  "warmup_ratio": 0.03,
+  "lora_rank": 32,
+  "lora_alpha": 64,
+  "lora_dropout": 0.05,
+  "lora_target": "q_proj,k_proj,v_proj,o_proj",
+  "lora_target_a3b": "q_proj,k_proj,v_proj,o_proj,in_proj_qkv,in_proj_z,out_proj,gate_proj,up_proj,down_proj",
+  "gradient_accumulation_steps": 8,
+  "save_steps": 100,
+  "eval_steps": 100,
+  "seed": 20261010,
+  "output_dir": "data/sft/train/checkpoints"
+}

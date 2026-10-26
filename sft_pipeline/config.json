@@ -1,0 +1,20 @@
+{
+  "paths": {
+    "uploads": "data/uploads",
+    "tasks": "data/tasks",
+    "standards": "data/standard_pdf",
+    "rules": "scripts/base_bench/gb11_ch8_ch9.md",
+    "output": "data/sft"
+  },
+  "max_docs": 20,
+  "teacher": {
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "PRODUCTION_API_KEY",
+    "model": "deepseek-chat",
+    "max_tokens": 8192
+  },
+  "ocr": {
+    "base_url": "http://10.100.100.99:8000",
+    "timeout_s": 7200
+  }
+}

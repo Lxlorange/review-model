@@ -1,0 +1,3135 @@
+[
+  {
+    "code": "010101000",
+    "element": "封面",
+    "subelement": "文件名称",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-1"
+    ],
+    "basis": "6.1.1，8.1"
+  },
+  {
+    "code": "010102000",
+    "element": "封面",
+    "subelement": "文件名称",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-1"
+    ],
+    "basis": "10.3.1.2"
+  },
+  {
+    "code": "010103000",
+    "element": "封面",
+    "subelement": "文件名称",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-1"
+    ],
+    "basis": "10.3.1.2"
+  },
+  {
+    "code": "010104000",
+    "element": "封面",
+    "subelement": "文件名称",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-1"
+    ],
+    "basis": "6.1.4.1"
+  },
+  {
+    "code": "010201000",
+    "element": "封面",
+    "subelement": "文件的类型",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "8.1（有扩展）"
+  },
+  {
+    "code": "010301000",
+    "element": "封面",
+    "subelement": "文件代号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-3"
+    ],
+    "basis": "8.1（有扩展）"
+  },
+  {
+    "code": "010401000",
+    "element": "封面",
+    "subelement": "文件编号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-3"
+    ],
+    "basis": "8.1脚注1）"
+  },
+  {
+    "code": "010402000",
+    "element": "封面",
+    "subelement": "文件编号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-3"
+    ],
+    "basis": "10.3.1.4"
+  },
+  {
+    "code": "010403000",
+    "element": "封面",
+    "subelement": "文件编号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-3"
+    ],
+    "basis": "GB/T 1.2的4.3"
+  },
+  {
+    "code": "010501000",
+    "element": "封面",
+    "subelement": "国际标准分类 （ICS）号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010502000",
+    "element": "封面",
+    "subelement": "国际标准分类 （ICS）号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010601000",
+    "element": "封面",
+    "subelement": "中国标准文献分类（CCS）号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010602000",
+    "element": "封面",
+    "subelement": "中国标准文献分类（CCS）号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010701000",
+    "element": "封面",
+    "subelement": "发布日期",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010801000",
+    "element": "封面",
+    "subelement": "实施日期",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010901000",
+    "element": "封面",
+    "subelement": "发布机构",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "010902000",
+    "element": "封面",
+    "subelement": "发布机构",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "011001000",
+    "element": "封面",
+    "subelement": "被代替文件的信息",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C01",
+    "agent_name": "封面、前言与代替关系",
+    "cases": [
+      "1-2"
+    ],
+    "basis": "8.1"
+  },
+  {
+    "code": "011002000",
+    "element": "封面",
+    "subelement": "被代替文件的信息",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C01",
+    "agent_name": "封面、前言与代替关系",
+    "cases": [
+      "1-2"
+    ],
+    "basis": "10.3.1.4"
+  },
+  {
+    "code": "011100000",
+    "element": "封面",
+    "subelement": "与国际文件一致性对应关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-7"
+    ],
+    "basis": "8.1，GB/T 1.2的4.1"
+  },
+  {
+    "code": "011101000",
+    "element": "封面",
+    "subelement": "与国际文件一致性对应关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-7"
+    ],
+    "basis": "GB/T 1.2的第1章"
+  },
+  {
+    "code": "011102000",
+    "element": "封面",
+    "subelement": "与国际文件一致性对应关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-7"
+    ],
+    "basis": "10.3.1.3"
+  },
+  {
+    "code": "011103000",
+    "element": "封面",
+    "subelement": "与国际文件一致性对应关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [
+      "1-7"
+    ],
+    "basis": "GB/T 1.2的7.1"
+  },
+  {
+    "code": "011201000",
+    "element": "封面",
+    "subelement": "文件阶段",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "011301000",
+    "element": "封面",
+    "subelement": "专利信息的征集",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N01",
+    "agent_name": "封面与文件名称",
+    "cases": [],
+    "basis": "8.1/D.1"
+  },
+  {
+    "code": "020101000",
+    "element": "目次",
+    "subelement": "顺序及内容",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-4"
+    ],
+    "basis": "8.2"
+  },
+  {
+    "code": "020102000",
+    "element": "目次",
+    "subelement": "页码",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-4"
+    ],
+    "basis": "8.2"
+  },
+  {
+    "code": "020103000",
+    "element": "目次",
+    "subelement": "术语和定义的目次编号",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-4"
+    ],
+    "basis": "8.2"
+  },
+  {
+    "code": "020104000",
+    "element": "目次",
+    "subelement": "目次层级",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-4",
+      "1-21"
+    ],
+    "basis": "—"
+  },
+  {
+    "code": "030101000",
+    "element": "前言",
+    "subelement": "前言表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-35"
+    ],
+    "basis": "8.3"
+  },
+  {
+    "code": "030201000",
+    "element": "前言",
+    "subelement": "文件起草所依据的标准",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "8.3a）"
+  },
+  {
+    "code": "030301000",
+    "element": "前言",
+    "subelement": "文件与其他文件的关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-6"
+    ],
+    "basis": "8.3b）"
+  },
+  {
+    "code": "030302000",
+    "element": "前言",
+    "subelement": "文件与其他文件的关系",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-6"
+    ],
+    "basis": "8.3b）"
+  },
+  {
+    "code": "030401000",
+    "element": "前言",
+    "subelement": "文件与代替文件的关系",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C01",
+    "agent_name": "封面、前言与代替关系",
+    "cases": [
+      "1-2",
+      "1-5",
+      "1-7"
+    ],
+    "basis": "8.3c）"
+  },
+  {
+    "code": "030402000",
+    "element": "前言",
+    "subelement": "文件与代替文件的关系",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C01",
+    "agent_name": "封面、前言与代替关系",
+    "cases": [
+      "1-2",
+      "1-5",
+      "1-7"
+    ],
+    "basis": "8.3c）"
+  },
+  {
+    "code": "030501000",
+    "element": "前言",
+    "subelement": "文件与国际文件关系的说明",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-7"
+    ],
+    "basis": "8.3d）"
+  },
+  {
+    "code": "030601000",
+    "element": "前言",
+    "subelement": "有关专利的说明",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "8.3e）"
+  },
+  {
+    "code": "030602000",
+    "element": "前言",
+    "subelement": "有关专利的说明",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "D.2"
+  },
+  {
+    "code": "030701000",
+    "element": "前言",
+    "subelement": "文件的提出信息和归口信息",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "8.3f）"
+  },
+  {
+    "code": "030801000",
+    "element": "前言",
+    "subelement": "文件的起草单位和主要起草人",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "8.3g）"
+  },
+  {
+    "code": "030901000",
+    "element": "前言",
+    "subelement": "文件代替情况",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C01",
+    "agent_name": "封面、前言与代替关系",
+    "cases": [
+      "1-2",
+      "1-5",
+      "1-7"
+    ],
+    "basis": "8.3h）"
+  },
+  {
+    "code": "040101000",
+    "element": "引言",
+    "subelement": "引言设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-8",
+      "1-9"
+    ],
+    "basis": "8.4"
+  },
+  {
+    "code": "040201000",
+    "element": "引言",
+    "subelement": "引言表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [
+      "1-9"
+    ],
+    "basis": "8.4、附录C"
+  },
+  {
+    "code": "040301000",
+    "element": "引言",
+    "subelement": "涉及专利",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "8.4、D.3"
+  },
+  {
+    "code": "050101000",
+    "element": "范围",
+    "subelement": "范围设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-10"
+    ],
+    "basis": "—"
+  },
+  {
+    "code": "050201000",
+    "element": "范围",
+    "subelement": "范围表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-10"
+    ],
+    "basis": "8.5.3"
+  },
+  {
+    "code": "050202000",
+    "element": "范围",
+    "subelement": "范围表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-10"
+    ],
+    "basis": "8.5.3"
+  },
+  {
+    "code": "050203000",
+    "element": "范围",
+    "subelement": "范围表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-10"
+    ],
+    "basis": "8.5.3，8.5.1注"
+  },
+  {
+    "code": "060101000",
+    "element": "规范性引用文件",
+    "subelement": "界定和构成",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-14"
+    ],
+    "basis": "8.6.1"
+  },
+  {
+    "code": "060201000",
+    "element": "规范性引用文件",
+    "subelement": "引导语",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-14"
+    ],
+    "basis": "8.6.2"
+  },
+  {
+    "code": "060202000",
+    "element": "规范性引用文件",
+    "subelement": "引导语",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-14"
+    ],
+    "basis": "8.6.2"
+  },
+  {
+    "code": "060301000",
+    "element": "规范性引用文件",
+    "subelement": "清单形式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-33"
+    ],
+    "basis": "8.6.3.1"
+  },
+  {
+    "code": "060302000",
+    "element": "规范性引用文件",
+    "subelement": "清单形式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-33"
+    ],
+    "basis": "10.3.4"
+  },
+  {
+    "code": "060401000",
+    "element": "规范性引用文件",
+    "subelement": "清单内容",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-11",
+      "1-14"
+    ],
+    "basis": "8.6.3.1"
+  },
+  {
+    "code": "060501000",
+    "element": "规范性引用文件",
+    "subelement": "清单顺序",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-16"
+    ],
+    "basis": "8.6.3.2"
+  },
+  {
+    "code": "070101000",
+    "element": "术语和定义",
+    "subelement": "界定和构成",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.7.1"
+  },
+  {
+    "code": "070201000",
+    "element": "术语和定义",
+    "subelement": "引导语",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [],
+    "basis": "8.7.2"
+  },
+  {
+    "code": "070202000",
+    "element": "术语和定义",
+    "subelement": "引导语",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [],
+    "basis": "8.7.2"
+  },
+  {
+    "code": "070301000",
+    "element": "术语和定义",
+    "subelement": "术语条目编排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.7.3.1"
+  },
+  {
+    "code": "070302000",
+    "element": "术语和定义",
+    "subelement": "术语条目编排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.7.3.1"
+  },
+  {
+    "code": "070303000",
+    "element": "术语和定义",
+    "subelement": "术语条目编排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.7.3.1"
+  },
+  {
+    "code": "070304000",
+    "element": "术语和定义",
+    "subelement": "术语条目编排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.7.3.1"
+  },
+  {
+    "code": "070305000",
+    "element": "术语和定义",
+    "subelement": "术语条目编排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "10.3.5"
+  },
+  {
+    "code": "070401000",
+    "element": "术语和定义",
+    "subelement": "需定义术语的选择",
+    "included": "仅文内",
+    "family": "内部一致性",
+    "agent_id": "C04",
+    "agent_name": "术语与正文使用",
+    "cases": [
+      "1-18"
+    ],
+    "basis": "8.7.3.2"
+  },
+  {
+    "code": "070402000",
+    "element": "术语和定义",
+    "subelement": "需定义术语的选择",
+    "included": "仅文内",
+    "family": "内部一致性",
+    "agent_id": "C04",
+    "agent_name": "术语与正文使用",
+    "cases": [
+      "1-18"
+    ],
+    "basis": "8.7.3.2"
+  },
+  {
+    "code": "070403000",
+    "element": "术语和定义",
+    "subelement": "需定义术语的选择",
+    "included": "仅文内",
+    "family": "内部一致性",
+    "agent_id": "C04",
+    "agent_name": "术语与正文使用",
+    "cases": [
+      "1-18"
+    ],
+    "basis": "8.7.3.2"
+  },
+  {
+    "code": "070501000",
+    "element": "术语和定义",
+    "subelement": "定义",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L02",
+    "agent_name": "定义与名称表达",
+    "cases": [
+      "1-17",
+      "1-19"
+    ],
+    "basis": "8.7.3.3"
+  },
+  {
+    "code": "070502000",
+    "element": "术语和定义",
+    "subelement": "定义",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L02",
+    "agent_name": "定义与名称表达",
+    "cases": [
+      "1-17",
+      "1-19"
+    ],
+    "basis": "8.7.3.3"
+  },
+  {
+    "code": "070503000",
+    "element": "术语和定义",
+    "subelement": "定义",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L02",
+    "agent_name": "定义与名称表达",
+    "cases": [
+      "1-17",
+      "1-19"
+    ],
+    "basis": "8.7.3.3"
+  },
+  {
+    "code": "070601000",
+    "element": "术语和定义",
+    "subelement": "来源",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [],
+    "basis": "8.7.3.4，9.5.4.3示例"
+  },
+  {
+    "code": "080101000",
+    "element": "符号和缩略语",
+    "subelement": "界定和构成",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.8.1"
+  },
+  {
+    "code": "080201000",
+    "element": "符号和缩略语",
+    "subelement": "引导语",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.8.2"
+  },
+  {
+    "code": "080301000",
+    "element": "符号和缩略语",
+    "subelement": "清单形式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.8.3"
+  },
+  {
+    "code": "080401000",
+    "element": "符号和缩略语",
+    "subelement": "清单顺序",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.8.3"
+  },
+  {
+    "code": "080501000",
+    "element": "符号和缩略语",
+    "subelement": "符号和缩略语表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.8.3"
+  },
+  {
+    "code": "090101000",
+    "element": "分类和编码/系统构成",
+    "subelement": "分类和编码设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-23"
+    ],
+    "basis": "8.9.1"
+  },
+  {
+    "code": "090201000",
+    "element": "分类和编码/系统构成",
+    "subelement": "系统构成设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-23"
+    ],
+    "basis": "8.9.2"
+  },
+  {
+    "code": "090301000",
+    "element": "分类和编码/系统构成",
+    "subelement": "表述与形式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-23"
+    ],
+    "basis": "8.9.3"
+  },
+  {
+    "code": "100101000",
+    "element": "总体原则和/或总体要求",
+    "subelement": "总体原则设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "8.10"
+  },
+  {
+    "code": "100201000",
+    "element": "总体原则和/或总体要求",
+    "subelement": "总体要求设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "8.10"
+  },
+  {
+    "code": "100301000",
+    "element": "总体原则和/或总体要求",
+    "subelement": "表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "8.10"
+  },
+  {
+    "code": "110101000",
+    "element": "核心技术要素",
+    "subelement": "术语标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110102000",
+    "element": "核心技术要素",
+    "subelement": "术语标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110103000",
+    "element": "核心技术要素",
+    "subelement": "术语标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110104000",
+    "element": "核心技术要素",
+    "subelement": "术语标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-26"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110201000",
+    "element": "核心技术要素",
+    "subelement": "符号标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110202001",
+    "element": "核心技术要素",
+    "subelement": "符号标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110203002",
+    "element": "核心技术要素",
+    "subelement": "符号标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110301000",
+    "element": "核心技术要素",
+    "subelement": "分类标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-23"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110401000",
+    "element": "核心技术要素",
+    "subelement": "试验标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-27",
+      "1-28"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110402000",
+    "element": "核心技术要素",
+    "subelement": "试验标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-27",
+      "1-28"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110403000",
+    "element": "核心技术要素",
+    "subelement": "试验标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-27",
+      "1-28"
+    ],
+    "basis": "—"
+  },
+  {
+    "code": "110501000",
+    "element": "核心技术要素",
+    "subelement": "规范标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-27"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110502000",
+    "element": "核心技术要素",
+    "subelement": "规范标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-27"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110601000",
+    "element": "核心技术要素",
+    "subelement": "规程标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-28"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110602000",
+    "element": "核心技术要素",
+    "subelement": "规程标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-28"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "110701000",
+    "element": "核心技术要素",
+    "subelement": "指南标准",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C06",
+    "agent_name": "要求与方法及功能类型",
+    "cases": [
+      "1-10"
+    ],
+    "basis": "8.11"
+  },
+  {
+    "code": "120101000",
+    "element": "其他技术要素",
+    "subelement": "标准化项目标记",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [],
+    "basis": "8.12"
+  },
+  {
+    "code": "130101000",
+    "element": "参考文献",
+    "subelement": "参考文献设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-39"
+    ],
+    "basis": "8.13"
+  },
+  {
+    "code": "130201000",
+    "element": "参考文献",
+    "subelement": "参考文献位置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-39"
+    ],
+    "basis": "8.13"
+  },
+  {
+    "code": "130301000",
+    "element": "参考文献",
+    "subelement": "参考文献列出方式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-39",
+      "1-40"
+    ],
+    "basis": "8.13"
+  },
+  {
+    "code": "130302000",
+    "element": "参考文献",
+    "subelement": "参考文献列出方式",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-39",
+      "1-40"
+    ],
+    "basis": "8.6.3.1/8.13"
+  },
+  {
+    "code": "130401000",
+    "element": "参考文献",
+    "subelement": "参考文献排列顺序",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-40"
+    ],
+    "basis": "8.13/8.6.3.2"
+  },
+  {
+    "code": "140101000",
+    "element": "索引",
+    "subelement": "索引设置",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-41"
+    ],
+    "basis": "8.14"
+  },
+  {
+    "code": "140201000",
+    "element": "索引",
+    "subelement": "索引位置",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-41"
+    ],
+    "basis": "8.14"
+  },
+  {
+    "code": "140301000",
+    "element": "索引",
+    "subelement": "索引项",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-41"
+    ],
+    "basis": "8.14"
+  },
+  {
+    "code": "140401000",
+    "element": "索引",
+    "subelement": "索引项编排顺序",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-42"
+    ],
+    "basis": "8.14"
+  },
+  {
+    "code": "140402000",
+    "element": "索引",
+    "subelement": "索引项编排顺序",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C02",
+    "agent_name": "目次与正文层次",
+    "cases": [
+      "1-42"
+    ],
+    "basis": "—"
+  },
+  {
+    "code": "150101000",
+    "element": "条款",
+    "subelement": "条款类型及表述要求",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "9.1"
+  },
+  {
+    "code": "150201000",
+    "element": "条款",
+    "subelement": "条款设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "9.1"
+  },
+  {
+    "code": "150301000",
+    "element": "条款",
+    "subelement": "要求型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "C.1"
+  },
+  {
+    "code": "150302000",
+    "element": "条款",
+    "subelement": "要求型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.1"
+  },
+  {
+    "code": "150303000",
+    "element": "条款",
+    "subelement": "要求型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.1"
+  },
+  {
+    "code": "150401000",
+    "element": "条款",
+    "subelement": "指示型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "C.2"
+  },
+  {
+    "code": "150501000",
+    "element": "条款",
+    "subelement": "推荐型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "C.3"
+  },
+  {
+    "code": "150502000",
+    "element": "条款",
+    "subelement": "推荐型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.3"
+  },
+  {
+    "code": "150601000",
+    "element": "条款",
+    "subelement": "允许型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "C.4"
+  },
+  {
+    "code": "150602000",
+    "element": "条款",
+    "subelement": "允许型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.4"
+  },
+  {
+    "code": "150603000",
+    "element": "条款",
+    "subelement": "允许型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.4"
+  },
+  {
+    "code": "150701000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "C.5"
+  },
+  {
+    "code": "150702000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.5"
+  },
+  {
+    "code": "150703000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.5"
+  },
+  {
+    "code": "150704000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.6"
+  },
+  {
+    "code": "150705000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.6"
+  },
+  {
+    "code": "150706000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.6"
+  },
+  {
+    "code": "150707000",
+    "element": "条款",
+    "subelement": "陈述型条款表述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-31",
+      "1-34",
+      "1-35"
+    ],
+    "basis": "表C.7"
+  },
+  {
+    "code": "160101000",
+    "element": "通用内容",
+    "subelement": "通用内容设置",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "9.3"
+  },
+  {
+    "code": "160201000",
+    "element": "通用内容",
+    "subelement": "通用要求",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "9.3"
+  },
+  {
+    "code": "160301000",
+    "element": "通用内容",
+    "subelement": "通则",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "9.3"
+  },
+  {
+    "code": "160401000",
+    "element": "通用内容",
+    "subelement": "概述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "9.3"
+  },
+  {
+    "code": "160402000",
+    "element": "通用内容",
+    "subelement": "概述",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N04",
+    "agent_name": "范围与功能类型",
+    "cases": [
+      "1-30"
+    ],
+    "basis": "9.3"
+  },
+  {
+    "code": "170101000",
+    "element": "条文",
+    "subelement": "汉字和标点符号",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L03",
+    "agent_name": "标点与书名号",
+    "cases": [
+      "4-1",
+      "4-2",
+      "4-3"
+    ],
+    "basis": "9.4.1"
+  },
+  {
+    "code": "170201000",
+    "element": "条文",
+    "subelement": "常用词使用",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "2-2",
+      "2-7",
+      "2-8",
+      "1-32"
+    ],
+    "basis": "9.4.2.1"
+  },
+  {
+    "code": "170202000",
+    "element": "条文",
+    "subelement": "常用词使用",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "2-2",
+      "2-7",
+      "2-8",
+      "1-32"
+    ],
+    "basis": "9.4.2.2"
+  },
+  {
+    "code": "170203000",
+    "element": "条文",
+    "subelement": "常用词使用",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "2-2",
+      "2-7",
+      "2-8",
+      "1-32"
+    ],
+    "basis": "9.4.2.3"
+  },
+  {
+    "code": "170204000",
+    "element": "条文",
+    "subelement": "常用词使用",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "2-2",
+      "2-7",
+      "2-8",
+      "1-32"
+    ],
+    "basis": "9.4.2.4"
+  },
+  {
+    "code": "170301000",
+    "element": "条文",
+    "subelement": "全称、简称和缩略语",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "9.4.3.2"
+  },
+  {
+    "code": "170302000",
+    "element": "条文",
+    "subelement": "全称、简称和缩略语",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "9.4.3.3"
+  },
+  {
+    "code": "170303000",
+    "element": "条文",
+    "subelement": "全称、简称和缩略语",
+    "included": "纳入",
+    "family": "语言表达",
+    "agent_id": "L01",
+    "agent_name": "语病与用词",
+    "cases": [
+      "1-20"
+    ],
+    "basis": "9.4.3.3"
+  },
+  {
+    "code": "170401000",
+    "element": "条文",
+    "subelement": "数和数值的表示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-2",
+      "6-3",
+      "6-4",
+      "6-6"
+    ],
+    "basis": "9.4.4.1"
+  },
+  {
+    "code": "170402000",
+    "element": "条文",
+    "subelement": "数和数值的表示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-2",
+      "6-3",
+      "6-4",
+      "6-6"
+    ],
+    "basis": "9.4.4.2"
+  },
+  {
+    "code": "170403000",
+    "element": "条文",
+    "subelement": "数和数值的表示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-2",
+      "6-3",
+      "6-4",
+      "6-6"
+    ],
+    "basis": "9.4.4.3"
+  },
+  {
+    "code": "170404000",
+    "element": "条文",
+    "subelement": "数和数值的表示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-2",
+      "6-3",
+      "6-4",
+      "6-6"
+    ],
+    "basis": "9.4.4.3"
+  },
+  {
+    "code": "170501000",
+    "element": "条文",
+    "subelement": "尺寸和公差",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-3"
+    ],
+    "basis": "9.4.5.1"
+  },
+  {
+    "code": "170502000",
+    "element": "条文",
+    "subelement": "尺寸和公差",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-3"
+    ],
+    "basis": "9.5.4.2"
+  },
+  {
+    "code": "170503000",
+    "element": "条文",
+    "subelement": "尺寸和公差",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-3"
+    ],
+    "basis": "9.4.5.3"
+  },
+  {
+    "code": "170504000",
+    "element": "条文",
+    "subelement": "尺寸和公差",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "6-3"
+    ],
+    "basis": "9.5.4.4"
+  },
+  {
+    "code": "170601000",
+    "element": "条文",
+    "subelement": "量、单位及其符号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N10",
+    "agent_name": "数值、量与单位书写",
+    "cases": [
+      "5-1",
+      "5-2",
+      "5-8"
+    ],
+    "basis": "9.4.7"
+  },
+  {
+    "code": "170701000",
+    "element": "条文",
+    "subelement": "示例",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34"
+    ],
+    "basis": "9.10.1"
+  },
+  {
+    "code": "170702000",
+    "element": "条文",
+    "subelement": "示例",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34"
+    ],
+    "basis": "9.10.2"
+  },
+  {
+    "code": "170703000",
+    "element": "条文",
+    "subelement": "示例",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34"
+    ],
+    "basis": "9.10.3"
+  },
+  {
+    "code": "170704000",
+    "element": "条文",
+    "subelement": "示例",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34"
+    ],
+    "basis": "9.10.4"
+  },
+  {
+    "code": "170801000",
+    "element": "条文",
+    "subelement": "条文注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34",
+      "1-35"
+    ],
+    "basis": "9.11.1"
+  },
+  {
+    "code": "170802000",
+    "element": "条文",
+    "subelement": "条文注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [
+      "1-34",
+      "1-35"
+    ],
+    "basis": "9.11.2"
+  },
+  {
+    "code": "170901000",
+    "element": "条文",
+    "subelement": "条文脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [],
+    "basis": "9.12.1"
+  },
+  {
+    "code": "170902000",
+    "element": "条文",
+    "subelement": "条文脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N07",
+    "agent_name": "条款类型与能愿动词",
+    "cases": [],
+    "basis": "9.12.1"
+  },
+  {
+    "code": "180101000",
+    "element": "引用和提示",
+    "subelement": "引用在线文件",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [],
+    "basis": "9.5.1"
+  },
+  {
+    "code": "180201000",
+    "element": "引用和提示",
+    "subelement": "文件自身的称谓",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [],
+    "basis": "9.5.2"
+  },
+  {
+    "code": "180202000",
+    "element": "引用和提示",
+    "subelement": "文件自身的称谓",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [],
+    "basis": "9.5.2"
+  },
+  {
+    "code": "180301000",
+    "element": "引用和提示",
+    "subelement": "提及文件具体内容",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-15"
+    ],
+    "basis": "9.5.3"
+  },
+  {
+    "code": "180401000",
+    "element": "引用和提示",
+    "subelement": "注日期或不注日期引用",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-11"
+    ],
+    "basis": "9.5.4.1.1"
+  },
+  {
+    "code": "180402000",
+    "element": "引用和提示",
+    "subelement": "注日期或不注日期引用",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-11"
+    ],
+    "basis": "9.5.4.1.1"
+  },
+  {
+    "code": "180403000",
+    "element": "引用和提示",
+    "subelement": "注日期或不注日期引用",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-11"
+    ],
+    "basis": "9.5.4.1.2"
+  },
+  {
+    "code": "180404000",
+    "element": "引用和提示",
+    "subelement": "注日期或不注日期引用",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N05",
+    "agent_name": "引用文件清单写法",
+    "cases": [
+      "1-11"
+    ],
+    "basis": "9.5.4.1.2"
+  },
+  {
+    "code": "180501000",
+    "element": "引用和提示",
+    "subelement": "规范性或资料性引用",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C03",
+    "agent_name": "引用清单与正文",
+    "cases": [
+      "1-15"
+    ],
+    "basis": "9.5.4.2.1"
+  },
+  {
+    "code": "180502000",
+    "element": "引用和提示",
+    "subelement": "规范性或资料性引用",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C03",
+    "agent_name": "引用清单与正文",
+    "cases": [
+      "1-15"
+    ],
+    "basis": "9.5.4.2.2"
+  },
+  {
+    "code": "180503000",
+    "element": "引用和提示",
+    "subelement": "规范性或资料性引用",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C03",
+    "agent_name": "引用清单与正文",
+    "cases": [
+      "1-15"
+    ],
+    "basis": "9.5.4.2.2"
+  },
+  {
+    "code": "180601000",
+    "element": "引用和提示",
+    "subelement": "标明来源",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N06",
+    "agent_name": "术语与符号编写形式",
+    "cases": [],
+    "basis": "9.5.4.3"
+  },
+  {
+    "code": "180701000",
+    "element": "引用和提示",
+    "subelement": "被引用文件的限定条件",
+    "included": "不纳入",
+    "family": "事实性引用核查",
+    "agent_id": "",
+    "agent_name": "",
+    "cases": [
+      "1-36"
+    ],
+    "basis": "9.5.4.4.1"
+  },
+  {
+    "code": "180702000",
+    "element": "引用和提示",
+    "subelement": "被引用文件的限定条件",
+    "included": "不纳入",
+    "family": "事实性引用核查",
+    "agent_id": "",
+    "agent_name": "",
+    "cases": [
+      "1-36"
+    ],
+    "basis": "9.5.4.4.2"
+  },
+  {
+    "code": "180703000",
+    "element": "引用和提示",
+    "subelement": "被引用文件的限定条件",
+    "included": "不纳入",
+    "family": "事实性引用核查",
+    "agent_id": "",
+    "agent_name": "",
+    "cases": [
+      "1-36"
+    ],
+    "basis": "9.5.4.4.3"
+  },
+  {
+    "code": "180704000",
+    "element": "引用和提示",
+    "subelement": "被引用文件的限定条件",
+    "included": "不纳入",
+    "family": "事实性引用核查",
+    "agent_id": "",
+    "agent_name": "",
+    "cases": [
+      "1-36"
+    ],
+    "basis": "9.5.4.2.2"
+  },
+  {
+    "code": "180801000",
+    "element": "引用和提示",
+    "subelement": "提示文件自身的具体内容",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C03",
+    "agent_name": "引用清单与正文",
+    "cases": [
+      "1-42"
+    ],
+    "basis": "9.5.5.1"
+  },
+  {
+    "code": "180802000",
+    "element": "引用和提示",
+    "subelement": "提示文件自身的具体内容",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C03",
+    "agent_name": "引用清单与正文",
+    "cases": [
+      "1-42"
+    ],
+    "basis": "9.5.5.2"
+  },
+  {
+    "code": "190101000",
+    "element": "附录",
+    "subelement": "附录的用法",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-37"
+    ],
+    "basis": "9.6.1"
+  },
+  {
+    "code": "190201000",
+    "element": "附录",
+    "subelement": "规范性附录",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-37"
+    ],
+    "basis": "9.6.1"
+  },
+  {
+    "code": "190202000",
+    "element": "附录",
+    "subelement": "规范性附录",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-37"
+    ],
+    "basis": "9.6.1"
+  },
+  {
+    "code": "190301000",
+    "element": "附录",
+    "subelement": "资料性附录",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-37"
+    ],
+    "basis": "9.6.1"
+  },
+  {
+    "code": "190302000",
+    "element": "附录",
+    "subelement": "资料性附录",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-37"
+    ],
+    "basis": "9.6.1"
+  },
+  {
+    "code": "190401000",
+    "element": "附录",
+    "subelement": "附录的位置和顺序",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.2"
+  },
+  {
+    "code": "190501000",
+    "element": "附录",
+    "subelement": "附录的编号和标题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.2"
+  },
+  {
+    "code": "190601000",
+    "element": "附录",
+    "subelement": "附录的编号和标题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.2"
+  },
+  {
+    "code": "190701000",
+    "element": "附录",
+    "subelement": "附录的细分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.3.1"
+  },
+  {
+    "code": "190702000",
+    "element": "附录",
+    "subelement": "附录的细分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.3.1"
+  },
+  {
+    "code": "190703000",
+    "element": "附录",
+    "subelement": "附录的细分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N08",
+    "agent_name": "附录、参考文献与索引",
+    "cases": [
+      "1-38"
+    ],
+    "basis": "9.6.3.2"
+  },
+  {
+    "code": "210101000",
+    "element": "图",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.1.1"
+  },
+  {
+    "code": "210102000",
+    "element": "图",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.1.2"
+  },
+  {
+    "code": "210103000",
+    "element": "图",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.1.3"
+  },
+  {
+    "code": "210104000",
+    "element": "图",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.6"
+  },
+  {
+    "code": "210201000",
+    "element": "图",
+    "subelement": "图编号和图题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.2.1"
+  },
+  {
+    "code": "210202000",
+    "element": "图",
+    "subelement": "图编号和图题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.6.2"
+  },
+  {
+    "code": "210203000",
+    "element": "图",
+    "subelement": "图编号和图题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.6.3.1"
+  },
+  {
+    "code": "210204000",
+    "element": "图",
+    "subelement": "图编号和图题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.2.2"
+  },
+  {
+    "code": "210301000",
+    "element": "图",
+    "subelement": "图的转页接排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [],
+    "basis": "9.7.3"
+  },
+  {
+    "code": "210401000",
+    "element": "图",
+    "subelement": "字母符号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "5-3"
+    ],
+    "basis": "9.7.4.1"
+  },
+  {
+    "code": "210402000",
+    "element": "图",
+    "subelement": "字母符号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "5-3"
+    ],
+    "basis": "9.7.4.1"
+  },
+  {
+    "code": "210403000",
+    "element": "图",
+    "subelement": "字母符号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "5-3"
+    ],
+    "basis": "9.7.4.1"
+  },
+  {
+    "code": "210501000",
+    "element": "图",
+    "subelement": "标引序号和标记",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.4.2"
+  },
+  {
+    "code": "210502000",
+    "element": "图",
+    "subelement": "标引序号和标记",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.4.2"
+  },
+  {
+    "code": "210503000",
+    "element": "图",
+    "subelement": "标引序号和标记",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.7.4.2"
+  },
+  {
+    "code": "210601000",
+    "element": "图",
+    "subelement": "图注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-7"
+    ],
+    "basis": "9.11"
+  },
+  {
+    "code": "210701000",
+    "element": "图",
+    "subelement": "图脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [],
+    "basis": "9.12.2"
+  },
+  {
+    "code": "210702000",
+    "element": "图",
+    "subelement": "图脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [],
+    "basis": "9.12.2"
+  },
+  {
+    "code": "220101000",
+    "element": "表",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-1",
+      "7-2"
+    ],
+    "basis": "9.8.1.1"
+  },
+  {
+    "code": "220102000",
+    "element": "表",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-1",
+      "7-2"
+    ],
+    "basis": "9.8.1.2"
+  },
+  {
+    "code": "220103000",
+    "element": "表",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "内部一致性",
+    "agent_id": "C05",
+    "agent_name": "图表编号与正文",
+    "cases": [
+      "7-1",
+      "7-2"
+    ],
+    "basis": "9.8.1.3"
+  },
+  {
+    "code": "220201000",
+    "element": "表",
+    "subelement": "表编号和表题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3"
+    ],
+    "basis": "9.8.2.1"
+  },
+  {
+    "code": "220202000",
+    "element": "表",
+    "subelement": "表编号和表题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3"
+    ],
+    "basis": "9.6.3.1"
+  },
+  {
+    "code": "220203000",
+    "element": "表",
+    "subelement": "表编号和表题",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3"
+    ],
+    "basis": "9.8.2.2"
+  },
+  {
+    "code": "220301000",
+    "element": "表",
+    "subelement": "表的转页接排",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3"
+    ],
+    "basis": "9.8.3"
+  },
+  {
+    "code": "220401000",
+    "element": "表",
+    "subelement": "表头",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3",
+      "7-4"
+    ],
+    "basis": "9.8.4"
+  },
+  {
+    "code": "220402000",
+    "element": "表",
+    "subelement": "表头",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3",
+      "7-4"
+    ],
+    "basis": "9.8.4"
+  },
+  {
+    "code": "220403000",
+    "element": "表",
+    "subelement": "表头",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3",
+      "7-4"
+    ],
+    "basis": "9.8.4"
+  },
+  {
+    "code": "220404000",
+    "element": "表",
+    "subelement": "表头",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-3",
+      "7-4"
+    ],
+    "basis": "9.8.4"
+  },
+  {
+    "code": "220501000",
+    "element": "表",
+    "subelement": "表注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "7-2"
+    ],
+    "basis": "9.11"
+  },
+  {
+    "code": "220601000",
+    "element": "表",
+    "subelement": "表脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [],
+    "basis": "9.12.2"
+  },
+  {
+    "code": "220602000",
+    "element": "表",
+    "subelement": "表脚注",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [],
+    "basis": "9.12.2"
+  },
+  {
+    "code": "230101000",
+    "element": "数学公式",
+    "subelement": "用法",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "1-29"
+    ],
+    "basis": "9.9.1"
+  },
+  {
+    "code": "230201000",
+    "element": "数学公式",
+    "subelement": "编号",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "1-29"
+    ],
+    "basis": "9.9.2"
+  },
+  {
+    "code": "230301000",
+    "element": "数学公式",
+    "subelement": "表示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N09",
+    "agent_name": "图、表与公式",
+    "cases": [
+      "6-5"
+    ],
+    "basis": "9.9.3.1"
+  },
+  {
+    "code": "240101000",
+    "element": "其他规则",
+    "subelement": "重要提示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "9.13.3"
+  },
+  {
+    "code": "240102000",
+    "element": "其他规则",
+    "subelement": "重要提示",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "9.13.3"
+  },
+  {
+    "code": "240103000",
+    "element": "其他规则",
+    "subelement": "终结线",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N03",
+    "agent_name": "前言、引言与阶段表述",
+    "cases": [],
+    "basis": "—"
+  },
+  {
+    "code": "310101000",
+    "element": "层次",
+    "subelement": "部分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-6",
+      "1-8"
+    ],
+    "basis": "7.1.1.1"
+  },
+  {
+    "code": "310102000",
+    "element": "层次",
+    "subelement": "部分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-6",
+      "1-8"
+    ],
+    "basis": "7.1.2"
+  },
+  {
+    "code": "310103000",
+    "element": "层次",
+    "subelement": "部分",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-6",
+      "1-8"
+    ],
+    "basis": "7.1.3"
+  },
+  {
+    "code": "310201000",
+    "element": "层次",
+    "subelement": "章",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-21",
+      "1-23"
+    ],
+    "basis": "7.2"
+  },
+  {
+    "code": "310202000",
+    "element": "层次",
+    "subelement": "章",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-21",
+      "1-23"
+    ],
+    "basis": "7.2"
+  },
+  {
+    "code": "310301000",
+    "element": "层次",
+    "subelement": "条",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-22",
+      "1-23"
+    ],
+    "basis": "7.3.1"
+  },
+  {
+    "code": "310302000",
+    "element": "层次",
+    "subelement": "条",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-22",
+      "1-23"
+    ],
+    "basis": "7.3.2"
+  },
+  {
+    "code": "310303000",
+    "element": "层次",
+    "subelement": "条",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-22",
+      "1-23"
+    ],
+    "basis": "7.3.3"
+  },
+  {
+    "code": "310304000",
+    "element": "层次",
+    "subelement": "条",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-22",
+      "1-23"
+    ],
+    "basis": "7.3.4"
+  },
+  {
+    "code": "310401000",
+    "element": "层次",
+    "subelement": "段",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-22"
+    ],
+    "basis": "7.4"
+  },
+  {
+    "code": "310501000",
+    "element": "层次",
+    "subelement": "列项",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-24",
+      "1-25",
+      "2-1"
+    ],
+    "basis": "7.5.1"
+  },
+  {
+    "code": "310502000",
+    "element": "层次",
+    "subelement": "列项",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-24",
+      "1-25",
+      "2-1"
+    ],
+    "basis": "7.5.2"
+  },
+  {
+    "code": "310503000",
+    "element": "层次",
+    "subelement": "列项",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-24",
+      "1-25",
+      "2-1"
+    ],
+    "basis": "7.5.3"
+  },
+  {
+    "code": "310504000",
+    "element": "层次",
+    "subelement": "列项",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-24",
+      "1-25",
+      "2-1"
+    ],
+    "basis": "7.5.3"
+  },
+  {
+    "code": "310505000",
+    "element": "层次",
+    "subelement": "列项",
+    "included": "纳入",
+    "family": "规范性审查",
+    "agent_id": "N02",
+    "agent_name": "层次与列项",
+    "cases": [
+      "1-24",
+      "1-25",
+      "2-1"
+    ],
+    "basis": "—"
+  }
+]

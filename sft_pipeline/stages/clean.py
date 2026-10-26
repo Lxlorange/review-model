@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""清洗、去重、按标准号划分。这一步不调用教师模型。"""
+
+import hashlib
+import json
+import random
+import re
+from collections import Counter, defaultdict
+
+from ..catalog import EXCLUDED_TASK_CODES, IN_TEXT_ONLY_CODES, family_of
+from ..schema import ANSWER_KEYS, FAMILIES, LABELS
+
+CLAUSE_NUMBER = re.compile(r"第\s*\d+(?:\.\d+)+\s*条")
+IDENTITY = re.compile(r"作为人工智能|作为语言模型|作为大语言模型|我是AI|我是ChatGPT")
+EXTERNAL_JUDGEMENT = ("尚无定义", "不同语境理解不一致")
+TOKEN = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+PROBE_BLOCKLIST = ("CS2026-384", "CS2026-38", "CS2026-179", "CS2026-176", "CS2026-251")
+SPLIT_RATIOS = {"train": 0.8, "dev": 0.1, "accept": 0.1}
+SPLIT_SEED = 20261010
+TARGET_TOTAL = 20000
+
+
+def prepare(samples):
+    """返回 (保留, 丢弃原因计数)。同一标准的改写件跟原件走同一组。"""
+    kept = []
+    reasons = Counter()
+    for sample in samples:
+        reason = reject_reason(sample)
+        if reason:
+            reasons[reason] += 1
+            continue
+        kept.append(sample)
+    deduped, removed = dedupe(kept)
+    reasons["重复"] += removed
+    return deduped, reasons
+
+
+def reject_reason(sample):
+    if sample.status == "needs_family":
+        return "历史发现跨类，未归入单一主任务"
+    if sample.status != "ready":
+        return "尚未生成"
+    if sample.truncated:
+        return "来源截断"
+    if sample.task_family not in FAMILIES:
+        return "任务类不在本期"
+    if sample.task_code in EXCLUDED_TASK_CODES:
+        return "事实性引用核查"
+    if sample.label not in LABELS:
+        return "标签非法"
+    if sample.agent_id and family_of(sample.agent_id) not in ("", sample.task_family):
+        return "智能体与主任务不一致"
+    if not sample.material.strip() or not sample.instruction.strip():
+        return "缺少材料或题目"
+    answer = sample.answer or {}
+    blob = sample.material + sample.instruction + "".join(str(answer.get(key, "")) for key in ANSWER_KEYS)
+    if "\ufffd" in blob:
+        return "含替换字符"
+    if any(key not in answer for key in ANSWER_KEYS):
+        return "答案字段缺失"
+    problem = f"{answer.get('存在的问题', '')}{answer.get('修改建议', '')}"
+    if CLAUSE_NUMBER.search(problem):
+        return "问题或建议写出章条号"
+    if IDENTITY.search(problem):
+        return "答案写成了模型自我说明"
+    if sample.label == "不适用":
+        if answer.get("存在的问题", "").strip() or answer.get("修改建议", "").strip():
+            return "不适用仍写了问题"
+        return ""
+    quote = answer.get("问题原文", "").strip()
+    if not answer.get("所处位置", "").strip() or not quote:
+        return "缺少位置或原文"
+    if not answer.get("存在的问题", "").strip() or not answer.get("修改建议", "").strip():
+        return "缺少问题或建议"
+    if not _in_material(quote, sample.material):
+        return "原文不在材料中"
+    if sample.task_code in IN_TEXT_ONLY_CODES and any(phrase in problem for phrase in EXTERNAL_JUDGEMENT):
+        return "文内题做成了外部判断"
+    return ""
+
+
+def dedupe(samples):
+    seen = set()
+    kept = []
+    removed = 0
+    for sample in samples:
+        key = _dedupe_key(sample)
+        if key in seen:
+            removed += 1
+            continue
+        seen.add(key)
+        kept.append(sample)
+    return kept, removed
+
+
+def assign_splits(samples):
+    """按标准号分组。抽检过的计划整组进 probe，不进训练、开发或验收。"""
+    groups = defaultdict(list)
+    for sample in samples:
+        groups[sample.standard_id or sample.doc_id].append(sample)
+    probe_keys = []
+    rest = []
+    for key, rows in groups.items():
+        blob = " ".join([key] + [row.doc_id for row in rows])
+        if _blocked(blob, PROBE_BLOCKLIST):
+            probe_keys.append(key)
+        else:
+            rest.append(key)
+    order = sorted(rest)
+    random.Random(SPLIT_SEED).shuffle(order)
+    cuts = _cuts(len(order), SPLIT_RATIOS)
+    assigned = {}
+    for key in probe_keys:
+        assigned[key] = "probe"
+    for key, split in zip(order, _labels(order, cuts)):
+        assigned[key] = split
+    return assigned
+
+
+def to_messages(sample, split):
+    answer = dict(sample.answer)
+    answer["判断"] = sample.label
+    answer["任务编码"] = sample.task_code
+    user = f"{sample.instruction}\n\n待审材料：\n{sample.material}"
+    return {
+        "messages": [
+            {"role": "user", "content": user},
+            {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)},
+        ],
+        "meta": json.dumps(
+            {
+                "sample_id": sample.sample_id,
+                "standard_id": sample.standard_id,
+                "doc_id": sample.doc_id,
+                "split": split,
+                "task_family": sample.task_family,
+                "task_code": sample.task_code,
+                "agent_id": sample.agent_id,
+                "label": sample.label,
+                "source_kind": sample.source_kind,
+                "parent_id": sample.parent_id,
+                "skill_used": sample.skill_used,
+            },
+            ensure_ascii=False,
+        ),
+    }
+
+
+def report(samples, splits, reasons):
+    by_split = Counter(splits.values())
+    by_family = Counter(sample.task_family for sample in samples)
+    train_family = Counter(
+        sample.task_family
+        for sample in samples
+        if splits.get(sample.standard_id or sample.doc_id) == "train"
+    )
+    return {
+        "kept": len(samples),
+        "target_total": TARGET_TOTAL,
+        "dropped": dict(reasons),
+        "by_split_standards": dict(by_split),
+        "by_family": dict(by_family),
+        "train_by_family": dict(train_family),
+        "family_share": _share(by_family),
+    }
+
+
+def _dedupe_key(sample):
+    quote = _norm(sample.answer.get("问题原文", ""))
+    raw = "|".join([
+        sample.standard_id,
+        sample.task_code,
+        sample.label,
+        quote,
+        _norm(sample.instruction),
+    ])
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def _norm(text):
+    return re.sub(r"\s+", "", text or "")
+
+
+def _in_material(quote, material):
+    needle = _norm(quote)
+    if len(needle) < 4:
+        return False
+    return needle in _norm(material)
+
+
+def _blocked(text, blocklist):
+    tokens = set(TOKEN.findall(text or ""))
+    return any(item and item in tokens for item in blocklist)
+
+
+def _cuts(total, ratios):
+    names = ("train", "dev", "accept")
+    values = [float(ratios.get(name, 0)) for name in names]
+    if total == 0 or sum(values) <= 0:
+        return {"train": 0, "dev": 0, "accept": 0}
+    scale = total / sum(values)
+    counts = [int(value * scale) for value in values]
+    counts[0] += total - sum(counts)
+    return dict(zip(names, counts))
+
+
+def _labels(keys, cuts):
+    labels = []
+    labels += ["train"] * cuts["train"]
+    labels += ["dev"] * cuts["dev"]
+    labels += ["accept"] * cuts["accept"]
+    if len(labels) < len(keys):
+        labels += ["train"] * (len(keys) - len(labels))
+    return labels[: len(keys)]
+
+
+def _share(counter):
+    total = sum(counter.values())
+    if not total:
+        return {}
+    return {key: round(value / total, 4) for key, value in counter.items()}

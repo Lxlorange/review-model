@@ -1,0 +1,17 @@
+{
+  "example": true,
+  "checkpoints": [
+    {
+      "checkpoint": "data/sft/train/checkpoints/checkpoint-1",
+      "thinking_leak_rate": 0,
+      "protocol_ok": true,
+      "field_complete_rate": 0.96,
+      "grounding_rate": 0.8,
+      "by_family": {
+        "规范性审查": {"score": 0.7},
+        "语言表达": {"score": 0.6},
+        "内部一致性": {"score": 0.65}
+      }
+    }
+  ]
+}
