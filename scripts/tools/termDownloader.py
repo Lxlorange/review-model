@@ -3,7 +3,7 @@ from pathlib import Path
 import pymysql
 import pandas as pd
 
-OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "术语"
+OUT_DIR = Path(__file__).resolve().parents[2] / "data" / "inputs" / "terminology"
 
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)

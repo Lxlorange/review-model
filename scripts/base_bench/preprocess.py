@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 data/uploads 里的解析文本整理成可送审的文档。"""
+"""把 data/inputs/uploads 里的解析文本整理成可送审的文档。"""
 
 import re
 from dataclasses import dataclass, field

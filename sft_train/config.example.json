@@ -1,6 +1,6 @@
 {
-  "clean_dir": "data/sft/clean",
-  "run_dir": "data/sft/train",
+  "clean_dir": "data/runs/sft/clean",
+  "run_dir": "data/runs/sft/train",
   "model_name_or_path": "",
   "template": "",
   "cutoff_len": 8192,
@@ -16,5 +16,5 @@
   "save_steps": 100,
   "eval_steps": 100,
   "seed": 20261010,
-  "output_dir": "data/sft/train/checkpoints"
+  "output_dir": "data/runs/sft/train/checkpoints"
 }

@@ -2,7 +2,7 @@
   "example": true,
   "checkpoints": [
     {
-      "checkpoint": "data/sft/train/checkpoints/checkpoint-1",
+      "checkpoint": "data/runs/sft/train/checkpoints/checkpoint-1",
       "thinking_leak_rate": 0,
       "protocol_ok": true,
       "field_complete_rate": 0.96,

@@ -6,6 +6,7 @@ import json
 import random
 import re
 from collections import Counter, defaultdict
+from dataclasses import replace
 
 from ..catalog import EXCLUDED_TASK_CODES, IN_TEXT_ONLY_CODES, family_of
 from ..io_util import garbled_reason
@@ -23,17 +24,92 @@ TARGET_TOTAL = 20000
 
 def prepare(samples):
     """返回 (保留, 丢弃原因计数)。同一标准的改写件跟原件走同一组。"""
+    fail_map, review_map = contradictions(samples)
     kept = []
     reasons = Counter()
     for sample in samples:
         reason = reject_reason(sample)
+        if not reason:
+            reason = fail_map.get(sample.sample_id, "")
+        if not reason:
+            reason = review_map.get(sample.sample_id, "")
         if reason:
             reasons[reason] += 1
             continue
         kept.append(sample)
     deduped, removed = dedupe(kept)
     reasons["重复"] += removed
-    return deduped, reasons
+    merged = group_samples(deduped)
+    return merged, reasons
+
+
+def contradictions(samples):
+    """同一标准、同一任务、同一材料和题目下，标签相反才算矛盾。
+
+    同一标签有多个问题原文是合法的：一个文段本来就可能有多处错误，后面的 group_samples 会合并成多条发现。
+    """
+    groups = defaultdict(list)
+    for sample in samples:
+        if sample.status != "ready":
+            continue
+        # 历史发现是同一次审查里的多条独立问题，不能按“同一输入只能一个答案”判重。
+        if sample.source_kind == "historical":
+            continue
+        key = (
+            sample.standard_id or sample.doc_id,
+            sample.task_code,
+            _norm(sample.material),
+            _norm(sample.instruction),
+        )
+        groups[key].append(sample)
+    fail = {}
+    for rows in groups.values():
+        if len({row.label for row in rows}) > 1:
+            for row in rows:
+                fail[row.sample_id] = "同一输入出现相反标签"
+    return fail, {}
+
+
+def group_samples(samples):
+    """把同一标准、同一任务、同一材料的多个发现合并成一条样本。
+
+    答案写成 findings 数组，让模型一次学“把这段里的错误都找出来”。
+    """
+    groups = defaultdict(list)
+    for sample in samples:
+        if sample.source_kind == "historical":
+            groups[("historical", sample.sample_id)].append(sample)
+            continue
+        key = (sample.standard_id or sample.doc_id, sample.task_code, _norm(sample.material))
+        groups[key].append(sample)
+
+    merged = []
+    for rows in groups.values():
+        if len({row.label for row in rows}) > 1:
+            continue
+        label = rows[0].label
+        findings = []
+        seen = set()
+        if label == "违规":
+            for row in rows:
+                quote = _norm(row.answer.get("问题原文", ""))
+                if quote in seen:
+                    continue
+                seen.add(quote)
+                findings.append(dict(row.answer))
+        instructions = {row.instruction.strip() for row in rows if row.instruction.strip()}
+        instruction = rows[0].instruction
+        if len(instructions) > 1:
+            instruction = "找出这段材料中的所有编写问题，给出位置、原文、问题描述和修改建议。"
+        merged.append(
+            replace(
+                rows[0],
+                instruction=instruction,
+                findings=findings,
+                source_sample_ids=[row.sample_id for row in rows],
+            )
+        )
+    return merged
 
 
 def reject_reason(sample):
@@ -43,6 +119,10 @@ def reject_reason(sample):
         return "细化未改动"
     if sample.status != "ready":
         return "尚未生成"
+    if sample.verify_status == "fail":
+        return f"验证未通过：{sample.verify_reason}" if sample.verify_reason else "验证未通过"
+    if sample.verify_status == "uncertain":
+        return f"验证待复核：{sample.verify_reason}" if sample.verify_reason else "验证不确定，待人工复核"
     if sample.truncated:
         return "来源截断"
     if sample.task_family not in FAMILIES:
@@ -123,18 +203,23 @@ def assign_splits(samples):
 
 
 def to_messages(sample, split):
-    answer = dict(sample.answer)
-    answer["判断"] = sample.label
-    answer["任务编码"] = sample.task_code
+    findings = []
+    if sample.label == "违规":
+        findings = [dict(item) for item in (sample.findings or [dict(sample.answer)])]
+        for item in findings:
+            item["判断"] = sample.label
+            item["任务编码"] = sample.task_code
     user = f"{sample.instruction}\n\n待审材料：\n{sample.material}"
+    target = {"findings": findings}
     return {
         "messages": [
             {"role": "user", "content": user},
-            {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)},
+            {"role": "assistant", "content": json.dumps(target, ensure_ascii=False)},
         ],
         "meta": json.dumps(
             {
                 "sample_id": sample.sample_id,
+                "source_sample_ids": sample.source_sample_ids or [sample.sample_id],
                 "standard_id": sample.standard_id,
                 "doc_id": sample.doc_id,
                 "split": split,
@@ -142,9 +227,13 @@ def to_messages(sample, split):
                 "task_code": sample.task_code,
                 "agent_id": sample.agent_id,
                 "label": sample.label,
+                "findings_count": len(findings),
                 "source_kind": sample.source_kind,
                 "parent_id": sample.parent_id,
                 "skill_used": sample.skill_used,
+                "verify_status": sample.verify_status,
+                "verify_reason": sample.verify_reason,
+                "verify_confidence": sample.verify_confidence,
             },
             ensure_ascii=False,
         ),
@@ -154,6 +243,9 @@ def to_messages(sample, split):
 def report(samples, splits, reasons):
     by_split = Counter(splits.values())
     by_family = Counter(sample.task_family for sample in samples)
+    by_verify = Counter(sample.verify_status or "未验证" for sample in samples)
+    findings = sum(len(sample.findings) for sample in samples)
+    multi = sum(1 for sample in samples if len(sample.findings) > 1)
     train_family = Counter(
         sample.task_family
         for sample in samples
@@ -161,10 +253,13 @@ def report(samples, splits, reasons):
     )
     return {
         "kept": len(samples),
+        "findings": findings,
+        "multi_finding_samples": multi,
         "target_total": TARGET_TOTAL,
         "dropped": dict(reasons),
         "by_split_standards": dict(by_split),
         "by_family": dict(by_family),
+        "by_verify": dict(by_verify),
         "train_by_family": dict(train_family),
         "family_share": _share(by_family),
     }

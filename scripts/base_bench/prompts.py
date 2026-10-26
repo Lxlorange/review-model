@@ -121,7 +121,7 @@ TOOLS = [
     },
 ]
 
-_HEADING = re.compile(r"^([89](?:\.\d+)*)(.*)$")
+_HEADING = re.compile(r"^((?:1[0-4]|[6-9])(?:\.\d+)*)(.*)$")
 
 
 @dataclass

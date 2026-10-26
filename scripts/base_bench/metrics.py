@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""从完整审查结果计算可复核的指标。生产报告是金标。"""
+"""从完整审查结果计算可复核的指标。生产报告作为对照参考，不是专家金标。"""
 
 import re
 from collections import defaultdict

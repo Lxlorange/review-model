@@ -1,86 +1,261 @@
 # SFT 数据流水线
 
-按方案第 3 节生成审查问答，再清洗成可训练的 JSONL。
+按方案第 3 节生成标准审查问答，再验证、清洗成可训练的 JSONL。
 
-## 材料
+## 1. 目录约定
 
-| 材料 | 怎么用 |
+```
+data/
+  inputs/                      # 只读输入
+    standards/                 # 已发布标准原文（出题素材、负样本底稿）
+    uploads/                   # 送审稿（生产历史配文、弱负样本）
+    tasks/                     # 生产审查记录（messages / trajectory）
+    terminology/               # 术语库
+    review_data/               # 生产报告与模型对比数据（验收金标）
+    rule_sources/              # GB/T 1.1 节选、100 例等原始资料
+  minerU/                      # MinerU OCR 结果缓存和索引（自动生成）
+  runs/                        # 所有运行产物
+    sft/                       # 本流水线输出
+    bench/                     # 基模对比输出
+sft_pipeline/
+  agents/                      # 种子/细化/验证提示词；_reference/ 放旧 CT 提示词
+  rules/                       # 程序自带的规则文件（gb11_full.md）
+  skills/                      # 现网 14 个审查 Skill 的副本
+  stages/                      # 流水线各阶段
+  config.json                  # 所有路径和运行参数
+scripts/
+  base_bench/                  # 基模对比
+  reviewagent/                 # 生产审查代理
+  tools/                       # 输入采集脚本
+```
+
+规则文件、Skill、智能体提示词属于**程序内容**，放在 `sft_pipeline/` 下，不放进 `data/inputs`。
+
+## 2. 输入
+
+| 输入 | 路径 | 用途 |
+| --- | --- | --- |
+| 已发布标准 | `data/inputs/standards` | 出题素材；清洗干净的部分做合规负样本 |
+| 送审稿 | `data/inputs/uploads` | 和生产发现配对，形成历史样本 |
+| 生产记录 | `data/inputs/tasks` | 713 次真实审查、3118 条 findings |
+| 术语库 | `data/inputs/terminology` | 术语类任务参考 |
+| 生产报告 | `data/inputs/review_data` | 基模对比参考；不是专家金标 |
+| 规则原始件 | `data/inputs/rule_sources` | GB/T 1.1 节选、100 例 PDF |
+| OCR 缓存 | `data/minerU` | MinerU 结果和索引，重跑时免重复 OCR |
+| 教师 API | `.env` | `PRODUCTION_API_KEY`、`PRODUCTION_API_BASE`、`PRODUCTION_MODEL` |
+
+教师接口只从 `.env` 读 key 和地址；`config.json` 里的 `teacher` 留空时自动用 `.env` 的三个变量。要换教师，改 `.env` 即可。
+
+## 3. 一次完整流程
+
+```
+抽文本 → 入库 → 内容切片 → 种子出题 → 细化 → 验证 → 清洗
+```
+
+1. **抽文本**：先看 `data/minerU` 缓存，再读 PDF 文字层；汉字少于 500、汉字占比低于 20%、含替换字符或伪汉字的，提交 MinerU OCR，结果写入缓存。已有同名 `.txt` 的跳过。
+2. **入库**：已发布标准写 `sources.jsonl`，送审稿写 `drafts.jsonl`，从 `data/inputs/tasks` 抽生产发现写 `historical_samples.jsonl`。
+3. **内容切片**：确定性切片器按 CT-01 至 CT-07 的素材类型，从源文本直接切出要素、术语、条款、图表、跨位置和附录材料，写 `materials.jsonl`。每条材料记录 `span_start`/`span_end`，可逐字回溯；教师不改写材料。
+4. **种子出题**：N/L/C 三组智能体按任务编码出题，附 GB/T 1.1 条款和对应 Skill 规则，写 `seeds.jsonl`。
+5. **细化**：RF-01 提一种改法，RF-02 改材料并重写答案，写 `refined.jsonl`。
+6. **验证**：RF-03 先做确定性检查，再按配置调用教师复核，写 `verified.jsonl`；`uncertain` 另写 `review.jsonl`。
+7. **清洗**：去重、矛盾检测、多发现合并、按标准系列划分 train/dev/accept/probe，写 `clean/*.jsonl` 和 `clean/report.json`。
+
+### 各阶段读什么、写什么
+
+| 阶段 | 读 | 写 |
+| --- | --- | --- |
+| 抽文本 | `data/inputs/standards/*.pdf` | 同名 `.txt`、`extract_report.json` |
+| 入库 | `standards`、`uploads`、`tasks` | `sources.jsonl`、`drafts.jsonl`、`historical_samples.jsonl` |
+| 内容切片 | `sources.jsonl` | `materials.jsonl` |
+| 种子出题 | `materials.jsonl`、`rules/gb11_full.md` | `seeds.jsonl` |
+| 细化 | `seeds.jsonl` | `refined.jsonl` |
+| 验证 | `seeds.jsonl` + `refined.jsonl` + `historical_samples.jsonl` | `verified.jsonl`、`review.jsonl` |
+| 清洗 | `verified.jsonl` | `clean/train.jsonl`、`dev.jsonl`、`accept.jsonl`、`probe.jsonl`、`clean/report.json` |
+
+## 4. `python -m sft_pipeline --resume` 到底做了什么
+
+`--resume` 不是单独一个“继续”开关，它是给每个阶段传一个“已完成集合”：
+
+| 阶段 | 已完成集合 | 结果 |
+| --- | --- | --- |
+| 抽文本 | 已有同名 `.txt` | 只处理缺 txt 的 PDF |
+| 内容切片 | `materials.jsonl` 里的 `material_id` | 已有的材料不重跑 |
+| 种子出题 | `seeds.jsonl` 里的 `sample_id` 前缀 | 已有的种子不重跑 |
+| 细化 | `refined.jsonl` 里的 `parent_id` | 已有的细化不重跑 |
+| 验证 | `verified.jsonl` 里的 `sample_id` | 已验证的不重跑，只补新的 |
+| 清洗 | 无 | 每次都用当前 `verified.jsonl` 重新算 |
+
+所以：
+
+- **第一次跑**：`python -m sft_pipeline`。会清空 `materials/seeds/refined/verified/review/clean` 重来。
+- **中途断了**：`python -m sft_pipeline --resume`。已生成的不重跑，从断点继续。
+- **只想补验证**：直接 `--resume`。它会重新抽文本/入库，但材料、种子、细化都跳过。
+- **想重新验证**：先删 `data/runs/sft/verified.jsonl` 和 `review.jsonl`，再 `--resume`。
+- **想全部重来**：不用 `--resume`。会清空上述产物，但已抽好的 `.txt` 保留。
+
+`--resume` **不会**删除 `verified.jsonl`；这既是优点（不会重复花钱），也是坑（改了验证提示词后旧结论还在）。改规则或改提示词后，记得删 `verified.jsonl`。
+
+> **切换到确定性切片后的第一次运行**：旧的 `materials.jsonl` 没有 `kind`/`span_start`，不能和新切片混用。请不加 `--resume` 跑一次全量；或者在确认备份后清空 `data/runs/sft` 里的 `materials.jsonl`、`seeds.jsonl`、`refined.jsonl`、`verified.jsonl`、`review.jsonl`。
+
+## 5. 验证（RF-03）
+
+每条样本先过确定性检查：
+
+- 材料、题目非空；
+- 标签只能是违规 / 合规 / 不适用；
+- 违规要有位置、原文、问题、建议；
+- 问题原文必须逐字出现在材料中；
+- 不适用不能写问题和建议；
+- 问题或建议不能出现「第 x.x 条」；
+- 不能含乱码或替换字符；
+- 同一标准、同一任务、同一材料、同一题目下，标签相反判为不通过。
+
+通过后再按 `verify.llm_scope` 调用教师复核：
+
+| `llm_scope` | 行为 |
 | --- | --- |
-| `data/standard_pdf` | 已发布标准原文，出题素材。先抽文字层，不合格再走天枢 OCR |
-| `data/uploads` | 一次送审的原始 PDF 和解析 txt，只和同一次审查配对 |
-| `data/tasks` | 同一次审查的调用记录，只读 `{job_id}_messages.json` 里最后一次 `report_save` 的发现 |
-| GB/T 1.1 与 100 例 | 规则和差错方向，不当作被审文件，也不抄原句进训练集 |
+| `none` | 只做确定性检查，不调 API |
+| `violations` | 只复核违规样本 |
+| `all` | 全量复核（当前配置） |
+| `sampled` | 按 `sample_rate` 抽样复核 |
 
-GB/T 1.1 用 `scripts/base_bench/gb11_ch8_ch9.md`，每个种子智能体只附自己对应的条款。100 例是扫描件，`agents/case_titles.json` 里按案例号写了题名，只用来指方向。
+结果：
 
-历史发现只保留能单独归进一类主任务的（标准名称、条款类型、附录、数值公式、注和示例）；跨类的标成 `needs_family`，清洗时丢掉。
+- `verify_status=pass`：进清洗；
+- `verify_status=fail`：清洗时丢掉，`verify_reason` 写原因；
+- `verify_status=uncertain`：不进训练，写 `review.jsonl` 等人工复核。
 
-## 智能体
+同一材料出现多条不同发现是合法的：清洗时按 `(标准, 任务, 材料)` 合并成一条样本，答案写成多条 `findings`。只有标签相反才判为矛盾。
 
-提示词在 `agents/`，格式与 open-agentinstruct 的 `split_agents` 一致：每个智能体有 `system_prompt` 和 `user_prompt_template`。
+> 本期没有专家金标。accept 集只做文档留出；验收先用人工盲评和漏报检查，等人工标注后再算精确率/召回率。
+
+## 6. 输出文件
 
 | 文件 | 内容 |
 | --- | --- |
-| `content_transformation.json` | CT-01 到 CT-07，7 个内容转换智能体 |
-| `instruction_generation.json` | N01–N10、L01–L03、C01–C06，19 个种子智能体 |
-| `instruction_refinement.json` | RF-01 建议者、RF-02 编辑者 |
-| `tasks.json` | 方案第 5 节的 238 条任务，含 234 条本期任务及其编码、子要素、案例、依据 |
-| `case_titles.json` | 100 例的案例号和题名 |
+| `data/runs/sft/sources.jsonl` | 已发布标准的原文、状态、标准号 |
+| `data/runs/sft/drafts.jsonl` | 送审稿 |
+| `data/runs/sft/historical_samples.jsonl` | 从生产记录抽出的历史发现 |
+| `data/runs/sft/materials.jsonl` | CT 切出的材料 |
+| `data/runs/sft/seeds.jsonl` | 种子样本 |
+| `data/runs/sft/refined.jsonl` | 细化样本 |
+| `data/runs/sft/verified.jsonl` | 每条样本的验证结论 |
+| `data/runs/sft/review.jsonl` | 待人工复核的样本 |
+| `data/runs/sft/clean/train.jsonl` | 训练集 |
+| `data/runs/sft/clean/dev.jsonl` | 开发集 |
+| `data/runs/sft/clean/accept.jsonl` | 验收集 |
+| `data/runs/sft/clean/probe.jsonl` | 抽检集 |
+| `data/runs/sft/clean/report.json` | 清洗汇总 |
+| `data/runs/sft/debug/` | 教师输出解析失败的原始文本 |
 
-种子提示词会自动带入该智能体的任务编码、子要素、案例和 GB/T 1.1 条款，教师返回的任务编码必须在该智能体的任务表里，否则 `seed`/`refine` 直接报错。
+`clean/*.jsonl` 每行：
 
-**已知限制**：当前规则摘录只有 GB/T 1.1 第 8、9 章。N02 的 15 条任务依据全在第 7 章，N07 的条款类型规则在附录 C，N01 的文件名称/编号规则在 6.1 和 10.3；这些任务会拿到任务表和案例，但拿不到对应条款原文，提示词里会明确写“不要凭记忆编造”。补齐第 6、7、10 章和附录 C/D 后就能消掉。
-
-## 流程
-
+```json
+{
+  "messages": [
+    {"role": "user", "content": "题目\n\n待审材料：..."},
+    {"role": "assistant", "content": "{\"findings\":[...]}"}
+  ],
+  "meta": "{\"sample_id\":\"...\",\"findings_count\":2,...}"
+}
 ```
-抽文本 → 入库 → 内容转换 → 种子出题 → 细化 → 清洗
+
+- `assistant` 内容是 JSON 字符串，`findings` 是数组；合规和不适用时为 `[]`。
+- `meta` 也是 JSON 字符串（LLaMA-Factory 要求），里面有 `sample_id`、`source_sample_ids`、`standard_id`、`split`、`task_family`、`task_code`、`label`、`findings_count`、`verify_status` 等。
+
+`clean/report.json` 主要字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `kept` | 保留样本数（一个文段算一条） |
+| `findings` | 发现总条数 |
+| `multi_finding_samples` | 包含多条发现的样本数 |
+| `dropped` | 各丢弃原因计数 |
+| `by_split_standards` | train/dev/accept 各多少篇标准 |
+| `by_family` | 三类任务各多少条 |
+| `by_verify` | 验证通过/未验证各多少条 |
+| `family_share` | 三类占比 |
+
+## 7. 配置
+
+所有路径和运行参数都在 `sft_pipeline/config.json`：
+
+```json
+{
+  "paths": {
+    "standards": "data/inputs/standards",
+    "uploads": "data/inputs/uploads",
+    "tasks": "data/inputs/tasks",
+    "terminology": "data/inputs/terminology",
+    "review_data": "data/inputs/review_data",
+    "rule_sources": "data/inputs/rule_sources",
+    "rules": "sft_pipeline/rules/gb11_full.md",
+    "skills": "sft_pipeline/skills",
+    "output": "data/runs/sft",
+    "bench_output": "data/runs/bench",
+    "gold_reports": "data/inputs/review_data/prod_生产 5001/报告",
+    "ocr_cache": "data/minerU"
+  },
+  "max_docs": 20,
+  "max_drafts": 0,
+  "verify": {
+    "enabled": true,
+    "llm_scope": "all",
+    "max_samples": 1000
+  }
+}
 ```
 
-- 抽文本：PyMuPDF 读 PDF 文字层；汉字少于 500、汉字占比低于 20% 或含替换字符的，提交天枢 OCR。
-- 入库：已发布标准、送审稿、历史发现写到 `sources.jsonl`、`drafts.jsonl`、`historical_samples.jsonl`。
-- 内容转换：CT-01 到 CT-07 把标准切成要素、术语、条款、图表、跨位置、受控改写和附录/参考文献/索引材料。
-- 种子出题：N/L/C 三组智能体围绕材料出题，附 GB/T 1.1 条款和 100 例方向。
-- 细化：RF-01 提一种改法，RF-02 改材料并重写答案。
-- 清洗：去重、丢弃不合格样本、按标准号划分 train/dev/accept/probe，写 `clean/*.jsonl` 和 `clean/report.json`。
+| 配置 | 含义 |
+| --- | --- |
+| `max_docs` | 已发布标准处理前多少篇；`0` 为全部（1106 篇，抽文本很慢） |
+| `max_drafts` | 送审稿处理前多少份；`0` 为全部 |
+| `family_passes` | N/L/C 三类各跑几轮，用于把样本量拉向目标比例 |
+| `teacher` | `base_url`、`model` 留空时用 `.env` 的 `PRODUCTION_API_BASE`、`PRODUCTION_MODEL` |
+| `verify.llm_scope` | 验证范围：`none` / `violations` / `all` / `sampled` |
+| `verify.max_samples` | 单次最多验证多少条；`0` 为不限。先跑试点就填 1000 |
+| `verify.skip_historical` | 是否跳过历史发现的教师复核，默认 `true` |
+| `verify.model`、`base_url`、`api_key_env` | 留空时复用教师；填了就换独立验证模型 |
+| `ocr` | 天枢 OCR 地址和超时 |
 
-内容转换、种子和细化每生成一条就追加落盘。中断后加 `--resume` 从断点继续；抽文本本来就会跳过已有 sidecar。
+`scripts/base_bench` 也读这个文件的 `paths`（`uploads`、`bench_output`、`gold_reports`），环境变量 `BENCH_*` 优先。
 
-## 执行
-
-在仓库根目录：
+## 8. 常用命令
 
 ```bash
+# 第一次全量
 python -m sft_pipeline
+
+# 中断后续跑（材料/种子/细化/验证都跳过已完成）
 python -m sft_pipeline --resume
+
+# 先跑 1000 条试点：把 config.verify.max_samples 改成 1000，再执行
+python -m sft_pipeline --resume
+
+# 试点通过后放量：max_samples 改回 0，继续 --resume
+python -m sft_pipeline --resume
+
+# 重新验证（改了提示词或规则后）
+rm data/runs/sft/verified.jsonl data/runs/sft/review.jsonl
+python -m sft_pipeline --resume
+
+# 丢弃上次标记为乱码的文档，重抽
 python -m sft_pipeline --drop-garbled
 ```
 
-默认就是真跑，不再有 dry-run。`--resume` 跳过已经生成的材料、种子和细化；不加它则清空上轮的这三份输出重跑（已抽好的 txt 保留）。
+> `max_docs=0` 会处理全部 1106 篇，第一次会先抽文本/OCR，耗时会很长；中断后用 `--resume` 继续。OCR 结果会缓存到 `data/minerU`，下次不用重抽。
 
-OCR 修好后，用 `--drop-garbled` 把上次标记为乱码的文档清掉：原 txt 改名为 `.garbled`，对应的材料、种子、细化从 JSONL 里删除，然后自动按续跑流程重抽这些文档。它隐含 `--resume`，不会清空干净文档的结果。
+## 9. 质量检查
 
-运行时每个阶段都会打印 `[时:分:秒] [i/n] ...` 形式的进度，包含当前文档/智能体、条数和耗时；重定向到文件也会实时刷新。
+- **乱码**：连续 20 个以上 GB2312 外汉字，或这类字占比超过 5%，判为自定义字体乱码；有同名 txt 的会在抽取阶段报警，入库标成 `garbled`，不进出题。
+- **种子**：每次输出 1–3 条，标签覆盖违规/合规/不适用；不适用只填判断和任务编码。
+- **细化**：和种子完全一致时写 `status=skipped`，清洗时丢掉。
+- **验证**：确定性检查 + 抽样教师复核；`fail` 和 `uncertain` 不进训练。
+- **清洗**：去重、矛盾检测、多发现合并、按标准系列分组划分。
+- **长度**：训练长度按学生 tokenizer 统计，当前按 8,192 tokens 规划；线上可按 64k 字符配置，正式训练前要重新核对长度分布。
 
-教师返回的内容解析不出 `samples` 时，原始输出会写到 `data/sft/debug/`，这一条跳过，后面的继续跑。下次加 `--resume` 会重试这些没有写进 `seeds.jsonl` 的条目。
+## 10. 跑完先看什么
 
-配置在 `sft_pipeline/config.json`：
-
-- `max_docs`：处理前多少篇标准，默认 20；`0` 表示全量。
-- `family_passes`：N/L/C 三类各跑几轮，默认规范性 1、语言表达 5、内部一致性 2，用来把三类样本拉向 1/3。
-- `teacher`：DeepSeek 地址、模型和密钥环境变量。密钥从 `.env` 的 `PRODUCTION_API_KEY` 读取。
-- `ocr`：天枢地址和单任务超时，默认 7200 秒。
-
-## 质量检查
-
-- 文字层里连续 20 个以上 GB2312 外汉字，或这类字占比超过 5%，判为自定义字体乱码，改走 OCR。已有同名 txt 里疑似乱码的，抽取阶段会报警告，入库时标成 `garbled`，不进出题。
-- 种子要求每次输出 1–3 条，标签覆盖违规/合规/不适用；不适用时只填判断和任务编码，其余留空，避免清洗时整条丢掉。
-- 细化结果如果和种子在题目、材料、标签、答案上完全一致，写一条 `status=skipped` 的标记，清洗时记为「细化未改动」丢掉，下次 `--resume` 不会重复调用。
-
-天枢 OCR 是「提交 → 轮询 → 取结果」：
-
-1. `POST /api/v1/tasks/submit` 上传 PDF，拿 `task_id`
-2. 每 10 秒查 `GET /api/v1/tasks/{task_id}`，直到 `completed`
-3. `GET /api/v1/tasks/{task_id}/data` 取 `data.markdown.content`
-
-OCR 结果和文字层一样过质量门，通过才写 sidecar。已有同名 txt 的 PDF 不重复处理。
+1. `data/runs/sft/clean/report.json`：看 `kept`、`findings`、`dropped`。
+2. `data/runs/sft/review.jsonl`：抽 100–200 条人工复核。
+3. `data/runs/sft/clean/train.jsonl` 前 5 条：确认答案是多发现数组。

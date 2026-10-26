@@ -86,9 +86,34 @@ def _gb2312_ok(char):
         return False
 
 
+# 自定义字体把拉丁字母映射成汉字码位时，常出现这些伪汉字。
+# 单个字符可能碰巧是正常生僻字，所以只在连续出现或已知序列时判定。
+_FAKE_HANZI = set(
+    "犲狋犅犌犻狊狀犪狉狅犱狌犾犐犳犵犃犮犿狆狔犆犡犺犇犛狏犚狓狑犫犔犈狇犘犽犎犜"
+)
+_FAKE_SEQUENCES = ("犌犅", "犐犆犛")
+
+
+def _fake_hanzi_reason(text):
+    run = 0
+    for char in text or "":
+        if char in _FAKE_HANZI:
+            run += 1
+            if run >= 3:
+                return "连续伪汉字"
+        else:
+            run = 0
+    if any(seq in (text or "") for seq in _FAKE_SEQUENCES):
+        return "伪汉字序列"
+    return ""
+
+
 @lru_cache(maxsize=256)
 def garbled_reason(text, max_run=20, max_ratio=0.05):
-    """自定义字体常被抽成「伪汉字」（如 犛犪犳犲）。连续过长或占比过高就判为乱码。"""
+    """自定义字体常被抽成「伪汉字」（如 犛犪犳犲）。连续过长、出现已知伪汉字序列或占比过高就判为乱码。"""
+    fake = _fake_hanzi_reason(text)
+    if fake:
+        return fake
     dense = [char for char in (text or "") if "一" <= char <= "鿿"]
     if not dense:
         return ""
@@ -103,9 +128,20 @@ def garbled_reason(text, max_run=20, max_ratio=0.05):
             longest = max(longest, run)
     if longest >= max_run:
         return "连续乱码"
-    if bad / len(dense) > max_ratio:
+    # 短文本（例如只有一两个字的原文）不做占比判断，避免把正常生僻字误判。
+    if len(dense) >= 20 and bad / len(dense) > max_ratio:
         return "乱码占比高"
     return ""
+
+
+def drop_garbled_lines(text):
+    """丢掉含伪汉字/连续乱码的行，保留干净中文正文。"""
+    kept = []
+    for line in (text or "").splitlines():
+        if _fake_hanzi_reason(line) or garbled_reason(line):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def read_jsonl(path):

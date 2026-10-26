@@ -7,6 +7,7 @@ from typing import Optional
 
 FAMILIES = ("规范性审查", "语言表达", "内部一致性")
 LABELS = ("违规", "合规", "不适用")
+VERIFY_STATUSES = ("pass", "fail", "uncertain")
 ANSWER_KEYS = ("判断", "所处位置", "问题原文", "存在的问题", "修改建议", "任务编码", "规则依据")
 
 
@@ -38,6 +39,12 @@ class Material:
     status: str = "pending"
     source_kind: str = "published"
     truncated: bool = False
+    kind: str = ""
+    span_start: int = 0
+    span_end: int = 0
+    parts: list = field(default_factory=list)
+    grounded: bool = True
+    note: str = ""
 
     def to_dict(self):
         return asdict(self)
@@ -63,6 +70,11 @@ class Sample:
     status: str = "ready"
     confidence: Optional[float] = None
     skill_used: str = ""
+    verify_status: str = ""
+    verify_reason: str = ""
+    verify_confidence: Optional[float] = None
+    findings: list = field(default_factory=list)
+    source_sample_ids: list = field(default_factory=list)
 
     def to_dict(self):
         return asdict(self)
@@ -71,6 +83,7 @@ class Sample:
 def sample_from_dict(row):
     answer = row.get("answer") or {}
     confidence = row.get("confidence")
+    verify_confidence = row.get("verify_confidence")
     return Sample(
         sample_id=str(row.get("sample_id") or ""),
         doc_id=str(row.get("doc_id") or ""),
@@ -88,6 +101,11 @@ def sample_from_dict(row):
         status=str(row.get("status") or "ready"),
         confidence=None if confidence is None else float(confidence),
         skill_used=str(row.get("skill_used") or ""),
+        verify_status=str(row.get("verify_status") or ""),
+        verify_reason=str(row.get("verify_reason") or ""),
+        verify_confidence=None if verify_confidence is None else float(verify_confidence),
+        findings=[item for item in (row.get("findings") or []) if isinstance(item, dict)],
+        source_sample_ids=[str(item) for item in (row.get("source_sample_ids") or []) if item],
     )
 
 

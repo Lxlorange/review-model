@@ -18,7 +18,7 @@ STANDARD = re.compile(
     re.IGNORECASE,
 )
 FILENAME_ID = re.compile(
-    r"^(GB/?T|GBT|JT/?T|JTT|JB/?T|JBT)\s*(\d+(?:\.\d+)?)",
+    r"^(GB(?:/?T)?|JT(?:/?T)?|JB(?:/?T)?)\s*(\d+(?:\.\d+)?)",
     re.IGNORECASE,
 )
 
@@ -89,10 +89,14 @@ def load_drafts(uploads_dir, max_docs=0):
 
 
 def find_standard_id(text):
-    matched = STANDARD.search(text or "")
-    if not matched:
-        return ""
-    return _normalize_id(matched.group(1), matched.group(2))
+    """先从封面附近找文件自己的编号，跳过前言里对 GB/T 1.1 的引用。"""
+    text = text or ""
+    for scope in (text[:3000], text):
+        for matched in STANDARD.finditer(scope):
+            candidate = _normalize_id(matched.group(1), matched.group(2))
+            if candidate != "GB/T 1.1":
+                return candidate
+    return ""
 
 
 def standard_id_from_name(name):

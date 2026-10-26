@@ -23,7 +23,7 @@
 
 ## 准备
 
-先跑完 `sft_pipeline` 的清洗，得到 `data/sft/clean/train.jsonl` 和 `dev.jsonl`。然后在仓库根目录执行：
+先跑完 `sft_pipeline` 的清洗，得到 `data/runs/sft/clean/train.jsonl` 和 `dev.jsonl`。然后在仓库根目录执行：
 
 ```bash
 python -m sft_train --config sft_train/config.example.json --stage prepare
@@ -33,17 +33,17 @@ python -m sft_train --config sft_train/config.example.json --stage prepare
 
 | 文件 | 内容 |
 | --- | --- |
-| `data/sft/train/freeze.json` | 训练、开发、验收文件的校验和与三类条数 |
-| `data/sft/clean/dataset_info.json` | 只登记 train 和 dev |
-| `data/sft/train/ds_zero2.json` | ZeRO-2 |
-| `data/sft/train/sft.yaml` | 模型路径和模板都填了才有 |
+| `data/runs/sft/train/freeze.json` | 训练、开发、验收文件的校验和与三类条数 |
+| `data/runs/sft/clean/dataset_info.json` | 只登记 train 和 dev |
+| `data/runs/sft/train/ds_zero2.json` | ZeRO-2 |
+| `data/runs/sft/train/sft.yaml` | 模型路径和模板都填了才有 |
 
 训练集混入其他划分、带有思考内容，或没有开发集时，不写 `sft.yaml`。三类占比离开 20% 到 50% 时只提示，不拦训练。
 
 在训练机的仓库根目录启动，不要在本骨架里调用：
 
 ```bash
-FORCE_TORCHRUN=1 llamafactory-cli train data/sft/train/sft.yaml
+FORCE_TORCHRUN=1 llamafactory-cli train data/runs/sft/train/sft.yaml
 ```
 
 ## 选择检查点
@@ -54,4 +54,4 @@ FORCE_TORCHRUN=1 llamafactory-cli train data/sft/train/sft.yaml
 python -m sft_train --config sft_train/config.example.json --stage select --eval 评测表.json
 ```
 
-留下思考泄漏为 0、已确认消息和工具协议兼容、字段齐全率不低于 95%、并且三类都有记录的检查点。有三类分数时取平均分最高的一个；还没有金标分数时，用原文可回溯率比较。结果写到 `data/sft/train/selection.json`。
+留下思考泄漏为 0、已确认消息和工具协议兼容、字段齐全率不低于 95%、并且三类都有记录的检查点。有三类分数时取平均分最高的一个；还没有金标分数时，用原文可回溯率比较。结果写到 `data/runs/sft/train/selection.json`。

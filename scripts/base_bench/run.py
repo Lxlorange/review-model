@@ -25,6 +25,15 @@ from scripts.base_bench.report import _pct, render
 from scripts.base_bench.store import RunStore, job_key
 
 ENV_PATH = ROOT / ".env"
+CONFIG_PATH = ROOT / "sft_pipeline" / "config.json"
+
+
+def _config_paths():
+    """基模对比的默认路径也从 sft_pipeline/config.json 读，环境变量优先。"""
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("paths") or {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def _load_env(path):
@@ -285,7 +294,7 @@ def main():
         nargs="?",
         const="",
         default=None,
-        help="续跑：复用 data/bench 下最近一次运行目录并跳过已完成文档，可指定运行目录名",
+        help="续跑：复用 data/runs/bench 下最近一次运行目录并跳过已完成文档，可指定运行目录名",
     )
     parser.add_argument(
         "--summary",
@@ -301,7 +310,7 @@ def main():
     parser.add_argument(
         "--run",
         default="",
-        help="--trace / --summary 用：指定运行目录名，默认 data/bench 下最近一次",
+        help="--trace / --summary 用：指定运行目录名，默认 data/runs/bench 下最近一次",
     )
     parser.add_argument(
         "--show",
@@ -314,14 +323,16 @@ def main():
 
     # 看 trace 不需要任何运行依赖和 API key，所以放在 _require_runtime 之前。
     if args.trace:
-        output_root = ROOT / os.environ.get("BENCH_OUTPUT", "data/bench")
+        paths = _config_paths()
+        output_root = ROOT / os.environ.get("BENCH_OUTPUT", paths.get("bench_output") or "data/runs/bench")
         run_name = _resolve_resume(output_root, args.run)
         _print_trace(args.trace[0], args.trace[1], output_root / run_name, show=args.show)
         return
 
-    uploads = ROOT / os.environ.get("BENCH_UPLOADS", "data/uploads")
-    output = ROOT / os.environ.get("BENCH_OUTPUT", "data/bench")
-    gold_dir = ROOT / os.environ.get("BENCH_GOLD_REPORTS", "data/审查数据/prod_生产 5001/报告")
+    paths = _config_paths()
+    uploads = ROOT / os.environ.get("BENCH_UPLOADS", paths.get("uploads") or "data/inputs/uploads")
+    output = ROOT / os.environ.get("BENCH_OUTPUT", paths.get("bench_output") or "data/runs/bench")
+    gold_dir = ROOT / os.environ.get("BENCH_GOLD_REPORTS", paths.get("gold_reports") or "data/inputs/review_data/prod_生产 5001/报告")
     max_docs = _env_int("BENCH_MAX_DOCS", 5)
     min_bytes = _env_int("BENCH_MIN_BYTES", 2000)
     max_bytes = _env_int("BENCH_MAX_DOC_BYTES", 0)
