@@ -8,6 +8,7 @@ import re
 from collections import Counter, defaultdict
 
 from ..catalog import EXCLUDED_TASK_CODES, IN_TEXT_ONLY_CODES, family_of
+from ..io_util import garbled_reason
 from ..schema import ANSWER_KEYS, FAMILIES, LABELS
 
 CLAUSE_NUMBER = re.compile(r"第\s*\d+(?:\.\d+)+\s*条")
@@ -38,6 +39,8 @@ def prepare(samples):
 def reject_reason(sample):
     if sample.status == "needs_family":
         return "历史发现跨类，未归入单一主任务"
+    if sample.status == "skipped":
+        return "细化未改动"
     if sample.status != "ready":
         return "尚未生成"
     if sample.truncated:
@@ -56,6 +59,8 @@ def reject_reason(sample):
     blob = sample.material + sample.instruction + "".join(str(answer.get(key, "")) for key in ANSWER_KEYS)
     if "\ufffd" in blob:
         return "含替换字符"
+    if garbled_reason(sample.material) or garbled_reason(str(answer.get("问题原文", ""))):
+        return "含乱码"
     if any(key not in answer for key in ANSWER_KEYS):
         return "答案字段缺失"
     problem = f"{answer.get('存在的问题', '')}{answer.get('修改建议', '')}"

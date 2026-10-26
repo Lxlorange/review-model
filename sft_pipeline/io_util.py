@@ -4,6 +4,7 @@
 import json
 import re
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -75,6 +76,36 @@ def _between(text, left, right):
     start = text.find(left)
     end = text.rfind(right)
     return text[start:end + 1] if start >= 0 and end > start else ""
+
+
+def _gb2312_ok(char):
+    try:
+        char.encode("gb2312")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+@lru_cache(maxsize=256)
+def garbled_reason(text, max_run=20, max_ratio=0.05):
+    """自定义字体常被抽成「伪汉字」（如 犛犪犳犲）。连续过长或占比过高就判为乱码。"""
+    dense = [char for char in (text or "") if "一" <= char <= "鿿"]
+    if not dense:
+        return ""
+    bad = 0
+    run = longest = 0
+    for char in dense:
+        if _gb2312_ok(char):
+            run = 0
+        else:
+            bad += 1
+            run += 1
+            longest = max(longest, run)
+    if longest >= max_run:
+        return "连续乱码"
+    if bad / len(dense) > max_ratio:
+        return "乱码占比高"
+    return ""
 
 
 def read_jsonl(path):

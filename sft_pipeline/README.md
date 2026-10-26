@@ -53,9 +53,12 @@ GB/T 1.1 用 `scripts/base_bench/gb11_ch8_ch9.md`，每个种子智能体只附�
 ```bash
 python -m sft_pipeline
 python -m sft_pipeline --resume
+python -m sft_pipeline --drop-garbled
 ```
 
 默认就是真跑，不再有 dry-run。`--resume` 跳过已经生成的材料、种子和细化；不加它则清空上轮的这三份输出重跑（已抽好的 txt 保留）。
+
+OCR 修好后，用 `--drop-garbled` 把上次标记为乱码的文档清掉：原 txt 改名为 `.garbled`，对应的材料、种子、细化从 JSONL 里删除，然后自动按续跑流程重抽这些文档。它隐含 `--resume`，不会清空干净文档的结果。
 
 运行时每个阶段都会打印 `[时:分:秒] [i/n] ...` 形式的进度，包含当前文档/智能体、条数和耗时；重定向到文件也会实时刷新。
 
@@ -64,8 +67,15 @@ python -m sft_pipeline --resume
 配置在 `sft_pipeline/config.json`：
 
 - `max_docs`：处理前多少篇标准，默认 20；`0` 表示全量。
+- `family_passes`：N/L/C 三类各跑几轮，默认规范性 1、语言表达 5、内部一致性 2，用来把三类样本拉向 1/3。
 - `teacher`：DeepSeek 地址、模型和密钥环境变量。密钥从 `.env` 的 `PRODUCTION_API_KEY` 读取。
 - `ocr`：天枢地址和单任务超时，默认 7200 秒。
+
+## 质量检查
+
+- 文字层里连续 20 个以上 GB2312 外汉字，或这类字占比超过 5%，判为自定义字体乱码，改走 OCR。已有同名 txt 里疑似乱码的，抽取阶段会报警告，入库时标成 `garbled`，不进出题。
+- 种子要求每次输出 1–3 条，标签覆盖违规/合规/不适用；不适用时只填判断和任务编码，其余留空，避免清洗时整条丢掉。
+- 细化结果如果和种子在题目、材料、标签、答案上完全一致，写一条 `status=skipped` 的标记，清洗时记为「细化未改动」丢掉，下次 `--resume` 不会重复调用。
 
 天枢 OCR 是「提交 → 轮询 → 取结果」：
 

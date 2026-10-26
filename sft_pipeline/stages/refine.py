@@ -21,6 +21,7 @@ def run(seeds, teacher, rulebook, path, done=None):
     bad_codes = 0
     failed = 0
     call_failed = 0
+    unchanged = 0
     for index, seed in enumerate(pending, 1):
         started = time.monotonic()
         try:
@@ -45,6 +46,13 @@ def run(seeds, teacher, rulebook, path, done=None):
             debug_path = dump_text(path, f"refine_edit_{seed.sample_id}", raw)
             log(f"[{index}/{len(pending)}] {seed.sample_id} -> 编辑者解析失败，已跳过；原始输出见 {debug_path}")
             continue
+        changed = [row for row in rows if not _same(seed, row)]
+        if not changed:
+            unchanged += 1
+            append_jsonl(path, _marker(seed).to_dict())
+            log(f"[{index}/{len(pending)}] {seed.sample_id} -> 细化未改动，已记录跳过")
+            continue
+        rows = changed
         allowed = codes_for(seed.agent_id)
         produced = 0
         dumped = False
@@ -61,7 +69,42 @@ def run(seeds, teacher, rulebook, path, done=None):
             produced += 1
         elapsed = time.monotonic() - started
         log(f"[{index}/{len(pending)}] {seed.sample_id} ({seed.task_code}) -> {produced} 条 ({elapsed:.1f}s)")
-    log(f"细化完成：新增 {written} 条，编码不合规 {bad_codes} 条，解析失败 {failed} 条，教师调用失败 {call_failed} 条")
+    log(f"细化完成：新增 {written} 条，未改动 {unchanged} 条，编码不合规 {bad_codes} 条，解析失败 {failed} 条，教师调用失败 {call_failed} 条")
+
+
+def _same(seed, row):
+    return _signature(seed) == _signature(row)
+
+
+def _signature(sample):
+    return (
+        re.sub(r"\s+", "", sample.instruction or ""),
+        re.sub(r"\s+", "", sample.material or ""),
+        sample.label,
+        tuple(
+            re.sub(r"\s+", "", str(sample.answer.get(key, "")))
+            for key in sorted(sample.answer)
+        ),
+    )
+
+
+def _marker(seed):
+    return Sample(
+        sample_id=f"{seed.sample_id}-rf-noop",
+        doc_id=seed.doc_id,
+        standard_id=seed.standard_id,
+        source_kind="rewrite",
+        truncated=seed.truncated,
+        task_family=seed.task_family,
+        task_code=seed.task_code,
+        agent_id="RF-02",
+        label=seed.label,
+        material=seed.material,
+        instruction=seed.instruction,
+        answer=dict(seed.answer),
+        parent_id=seed.sample_id,
+        status="skipped",
+    )
 
 
 def _suggest(seed, agent, teacher):

@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
-from ..io_util import log
+from ..io_util import garbled_reason, log
 from .ingest import _is_rule_file
 
 CJK = re.compile(r"[㐀-鿿]")
@@ -21,7 +21,7 @@ POLL_SECONDS = 10
 
 def run(standards_dir, out, max_docs=0, ocr_config=None):
     root = Path(standards_dir) if standards_dir else None
-    report = {"pdf": 0, "existing": 0, "text": 0, "ocr": 0, "rejected": {}}
+    report = {"pdf": 0, "existing": 0, "text": 0, "ocr": 0, "garbled_existing": 0, "rejected": {}}
     if root is None or not root.exists():
         log("没有已发布标准目录，跳过文本抽取")
         return report
@@ -37,18 +37,20 @@ def run(standards_dir, out, max_docs=0, ocr_config=None):
         sidecar = path.with_suffix(".txt")
         if sidecar.exists():
             report["existing"] += 1
+            if garbled_reason(sidecar.read_text(encoding="utf-8", errors="replace")):
+                report["garbled_existing"] += 1
             continue
         started = time.monotonic()
         source, text, reason = "text", "", ""
         try:
             text = _extract(path)
-            reason = _quality_reason(text)
+            reason = _quality_reason(text) or garbled_reason(text)
         except Exception as exc:
             reason = f"抽取失败: {type(exc).__name__}"
         if reason and ocr is not None:
             try:
                 text = ocr.parse(path)
-                reason = _quality_reason(text)
+                reason = _quality_reason(text) or garbled_reason(text)
                 source = "ocr"
             except Exception as exc:
                 reason = f"OCR失败: {type(exc).__name__}"
@@ -67,6 +69,8 @@ def run(standards_dir, out, max_docs=0, ocr_config=None):
     report_path = out / "extract_report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     log(f"抽文本完成：文字层 {report['text']} 份，OCR {report['ocr']} 份，已有 {report['existing']} 份")
+    if report["garbled_existing"]:
+        log(f"警告：已有 txt 中 {report['garbled_existing']} 份疑似乱码，建议删除同名 txt 后重抽")
     if rejected:
         log("未通过：" + json.dumps(dict(rejected), ensure_ascii=False))
     log(f"抽取报告：{report_path}")

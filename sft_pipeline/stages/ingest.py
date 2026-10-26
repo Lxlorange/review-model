@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+from ..io_util import garbled_reason
 from ..schema import SourceDoc
 
 MAX_CHARS = 100000
@@ -36,6 +37,9 @@ def read_published(path):
     path = Path(path)
     sidecar = path.with_suffix(".txt")
     text = sidecar.read_text(encoding="utf-8", errors="replace") if sidecar.exists() else ""
+    status = "ready" if text.strip() else "pending"
+    if status == "ready" and garbled_reason(text):
+        status = "garbled"
     return SourceDoc(
         doc_id=path.stem,
         standard_id=standard_id_from_name(path.name) or find_standard_id(text) or path.stem,
@@ -44,7 +48,7 @@ def read_published(path):
         outline=list_outline(text),
         source_kind="published",
         pdf_path=str(path),
-        text_status="ready" if text.strip() else "pending",
+        text_status=status,
     )
 
 
@@ -65,6 +69,9 @@ def load_drafts(uploads_dir, max_docs=0):
         txt = pair.get(".txt")
         pdf = pair.get(".pdf")
         text = txt.read_text(encoding="utf-8", errors="replace") if txt else ""
+        status = "ready" if text.strip() else "missing"
+        if status == "ready" and garbled_reason(text):
+            status = "garbled"
         drafts.append(
             SourceDoc(
                 doc_id=stem,
@@ -75,7 +82,7 @@ def load_drafts(uploads_dir, max_docs=0):
                 truncated=text_is_truncated(text) if text else True,
                 source_kind="draft",
                 pdf_path=str(pdf) if pdf else "",
-                text_status="ready" if text.strip() else "missing",
+                text_status=status,
             )
         )
     return drafts

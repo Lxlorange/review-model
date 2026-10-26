@@ -7,6 +7,11 @@
     "output": "data/sft"
   },
   "max_docs": 20,
+  "family_passes": {
+    "规范性审查": 1,
+    "语言表达": 5,
+    "内部一致性": 2
+  },
   "teacher": {
     "base_url": "https://api.deepseek.com",
     "api_key_env": "PRODUCTION_API_KEY",

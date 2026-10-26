@@ -12,8 +12,9 @@ from ..schema import Sample, empty_answer
 from ..teacher import TeacherError
 
 
-def run(materials, teacher, rulebook, path, done=None):
+def run(materials, teacher, rulebook, path, done=None, family_passes=None):
     done = done or set()
+    passes_map = family_passes or {}
     by_agent = {}
     for item in materials:
         by_agent.setdefault(item.agent_id, []).append(item)
@@ -34,13 +35,15 @@ def run(materials, teacher, rulebook, path, done=None):
     pending = []
     skipped = 0
     for agent in agents:
-        for upstream in ROUTES.get(agent["id"], []):
-            for material in by_agent.get(upstream, []):
-                template_id = _sample_id(material.material_id, agent["id"])
-                if template_id in done:
-                    skipped += 1
-                    continue
-                pending.append((agent, material, template_id))
+        passes = max(1, int(passes_map.get(agent["family"], 1)))
+        for pass_no in range(1, passes + 1):
+            for upstream in ROUTES.get(agent["id"], []):
+                for material in by_agent.get(upstream, []):
+                    template_id = _sample_id(material.material_id, agent["id"], pass_no)
+                    if template_id in done:
+                        skipped += 1
+                        continue
+                    pending.append((agent, material, template_id, pass_no, passes))
     log(f"种子出题：待生成 {len(pending)} 组，已跳过 {skipped} 组")
 
     written = 0
@@ -48,9 +51,11 @@ def run(materials, teacher, rulebook, path, done=None):
     failed = 0
     call_failed = 0
     families = Counter()
-    for index, (agent, material, template_id) in enumerate(pending, 1):
+    for index, (agent, material, template_id, pass_no, passes) in enumerate(pending, 1):
         started = time.monotonic()
         user = agent["user_prompt_template"].format(**context[agent["id"]], text=material.text)
+        if passes > 1:
+            user += f"\n\n本轮是第 {pass_no}/{passes} 轮：优先使用任务表中前几轮尚未覆盖的编码，并换用不同的案例方向。"
         system = agent["system_prompt"] + "\n" + OUTPUT_CONTRACT
         try:
             raw = teacher.complete(system, user)
@@ -80,7 +85,8 @@ def run(materials, teacher, rulebook, path, done=None):
             produced += 1
         elapsed = time.monotonic() - started
         families[agent["family"]] += produced
-        log(f"[{index}/{len(pending)}] {agent['id']} <- {material.agent_id} {material.standard_id} -> {produced} 条 ({elapsed:.1f}s)")
+        round_label = f" r{pass_no}/{passes}" if passes > 1 else ""
+        log(f"[{index}/{len(pending)}] {agent['id']}{round_label} <- {material.agent_id} {material.standard_id} -> {produced} 条 ({elapsed:.1f}s)")
     log(f"种子完成：新增 {written} 条，编码不合规 {bad_codes} 条，解析失败 {failed} 组，教师调用失败 {call_failed} 组；{dict(families)}")
 
 
@@ -117,6 +123,7 @@ def _sample(template_id, index, row, material, agent):
     )
 
 
-def _sample_id(material_id, agent_id):
+def _sample_id(material_id, agent_id, pass_no=1):
     digest = hashlib.sha1(f"{material_id}|{agent_id}".encode("utf-8")).hexdigest()[:12]
-    return f"{agent_id}-{digest}"
+    prefix = agent_id if pass_no <= 1 else f"{agent_id}-p{pass_no}"
+    return f"{prefix}-{digest}"
