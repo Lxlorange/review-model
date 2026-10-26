@@ -47,6 +47,7 @@ def run(materials, teacher, rulebook, path, done=None, family_passes=None):
     log(f"种子出题：待生成 {len(pending)} 组，已跳过 {skipped} 组")
 
     written = 0
+    written_samples = []
     bad_codes = 0
     failed = 0
     call_failed = 0
@@ -67,7 +68,8 @@ def run(materials, teacher, rulebook, path, done=None, family_passes=None):
         if not rows:
             failed += 1
             debug_path = dump_text(path, f"seed_{agent['id']}_{material.material_id}", raw)
-            log(f"[{index}/{len(pending)}] {agent['id']} <- {material.agent_id} {material.standard_id} -> 解析失败，已跳过；原始输出见 {debug_path}")
+            suffix = f"原始输出见 {debug_path}" if debug_path else "未保存原始输出"
+            log(f"[{index}/{len(pending)}] {agent['id']} <- {material.agent_id} {material.standard_id} -> 解析失败，已跳过；{suffix}")
             continue
         produced = 0
         dumped = False
@@ -82,12 +84,14 @@ def run(materials, teacher, rulebook, path, done=None, family_passes=None):
                 continue
             append_jsonl(path, sample.to_dict())
             written += 1
+            written_samples.append(sample)
             produced += 1
         elapsed = time.monotonic() - started
         families[agent["family"]] += produced
         round_label = f" r{pass_no}/{passes}" if passes > 1 else ""
         log(f"[{index}/{len(pending)}] {agent['id']}{round_label} <- {material.agent_id} {material.standard_id} -> {produced} 条 ({elapsed:.1f}s)")
     log(f"种子完成：新增 {written} 条，编码不合规 {bad_codes} 条，解析失败 {failed} 组，教师调用失败 {call_failed} 组；{dict(families)}")
+    return written_samples
 
 
 def _sample(template_id, index, row, material, agent):

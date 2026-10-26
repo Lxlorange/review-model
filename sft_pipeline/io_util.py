@@ -12,8 +12,13 @@ def log(message):
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {message}", flush=True)
 
 
+SAVE_DEBUG = False
+
+
 def dump_text(base_path, name, raw):
-    """把教师原始输出写到 <output>/debug/，用于排查解析失败。"""
+    """把教师原始输出写到 <output>/debug/；默认关闭，config.save_debug 打开。"""
+    if not SAVE_DEBUG:
+        return ""
     debug_dir = Path(base_path).parent / "debug"
     debug_dir.mkdir(parents=True, exist_ok=True)
     path = debug_dir / f"{name}.txt"
@@ -106,6 +111,11 @@ def _fake_hanzi_reason(text):
     if any(seq in (text or "") for seq in _FAKE_SEQUENCES):
         return "伪汉字序列"
     return ""
+
+
+def has_fake_hanzi(text):
+    """出现任意一个伪汉字字符就判为不干净；用于清洗时兜底。"""
+    return any(char in _FAKE_HANZI for char in (text or ""))
 
 
 @lru_cache(maxsize=256)

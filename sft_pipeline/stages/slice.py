@@ -29,6 +29,7 @@ def run(sources, path, done=None):
     done = done or set()
     counts = Counter()
     written = 0
+    written_materials = []
     for doc in sources:
         if doc.source_kind != "published" or doc.text_status != "ready" or doc.truncated or not doc.text.strip():
             continue
@@ -37,9 +38,10 @@ def run(sources, path, done=None):
                 continue
             append_jsonl(path, material.to_dict())
             written += 1
+            written_materials.append(material)
             counts[f"{material.agent_id}:{material.kind}"] += 1
     log(f"内容切片完成：新增 {written} 条，{dict(counts)}")
-    return dict(counts)
+    return written_materials
 
 
 def build_materials(doc):

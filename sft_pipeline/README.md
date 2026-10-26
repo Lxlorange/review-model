@@ -52,7 +52,7 @@ scripts/
 抽文本 → 入库 → 内容切片 → 种子出题 → 细化 → 验证 → 清洗
 ```
 
-1. **抽文本**：先看 `data/minerU` 缓存，再读 PDF 文字层；汉字少于 500、汉字占比低于 20%、含替换字符或伪汉字的，提交 MinerU OCR，结果写入缓存。已有同名 `.txt` 的跳过。
+1. **抽文本**：先看 `data/minerU` 缓存，再读 PDF 文字层；汉字少于 500、汉字占比低于 20%、含替换字符或伪汉字的，提交 MinerU OCR（每提交一条、每完成一条都会在控制台打印），结果写入缓存。已有同名 `.txt` 的跳过。
 2. **入库**：已发布标准写 `sources.jsonl`，送审稿写 `drafts.jsonl`，从 `data/inputs/tasks` 抽生产发现写 `historical_samples.jsonl`。
 3. **内容切片**：确定性切片器按 CT-01 至 CT-07 的素材类型，从源文本直接切出要素、术语、条款、图表、跨位置和附录材料，写 `materials.jsonl`。每条材料记录 `span_start`/`span_end`，可逐字回溯；教师不改写材料。
 4. **种子出题**：N/L/C 三组智能体按任务编码出题，附 GB/T 1.1 条款和对应 Skill 规则，写 `seeds.jsonl`。
@@ -146,7 +146,7 @@ scripts/
 | `data/runs/sft/clean/accept.jsonl` | 验收集 |
 | `data/runs/sft/clean/probe.jsonl` | 抽检集 |
 | `data/runs/sft/clean/report.json` | 清洗汇总 |
-| `data/runs/sft/debug/` | 教师输出解析失败的原始文本 |
+| `data/runs/sft/debug/` | 教师输出解析失败的原始文本（`save_debug=true` 时才写） |
 
 `clean/*.jsonl` 每行：
 
@@ -186,22 +186,35 @@ scripts/
     "standards": "data/inputs/standards",
     "uploads": "data/inputs/uploads",
     "tasks": "data/inputs/tasks",
-    "terminology": "data/inputs/terminology",
-    "review_data": "data/inputs/review_data",
-    "rule_sources": "data/inputs/rule_sources",
     "rules": "sft_pipeline/rules/gb11_full.md",
     "skills": "sft_pipeline/skills",
+    "ocr_cache": "data/minerU",
     "output": "data/runs/sft",
     "bench_output": "data/runs/bench",
-    "gold_reports": "data/inputs/review_data/prod_生产 5001/报告",
-    "ocr_cache": "data/minerU"
+    "gold_reports": "data/inputs/review_data/prod_生产 5001/报告"
   },
-  "max_docs": 20,
+  "max_docs": 0,
   "max_drafts": 0,
+  "batch_docs": 20,
+  "save_debug": false,
+  "quota": {
+    "max_family_share": 0.5,
+    "max_per_task": 200,
+    "min_per_task": 20
+  },
+  "teacher": {
+    "api_key_env": "PRODUCTION_API_KEY",
+    "max_tokens": 8192
+  },
   "verify": {
     "enabled": true,
     "llm_scope": "all",
-    "max_samples": 1000
+    "skip_historical": true,
+    "max_samples": 100
+  },
+  "ocr": {
+    "base_url": "http://10.100.100.99:8000",
+    "timeout_s": 7200
   }
 }
 ```
@@ -210,12 +223,14 @@ scripts/
 | --- | --- |
 | `max_docs` | 已发布标准处理前多少篇；`0` 为全部（1106 篇，抽文本很慢） |
 | `max_drafts` | 送审稿处理前多少份；`0` 为全部 |
-| `family_passes` | N/L/C 三类各跑几轮，用于把样本量拉向目标比例 |
-| `teacher` | `base_url`、`model` 留空时用 `.env` 的 `PRODUCTION_API_BASE`、`PRODUCTION_MODEL` |
+| `batch_docs` | 每批处理多少篇已发布标准；`0` 为不分批 |
+| `quota` | `max_family_share` 单类占比上限，`max_per_task` 单任务编码上限，`min_per_task` 低于该值的编码写入 `task_gaps` |
+| `teacher` | 只从 `.env` 读 `PRODUCTION_API_BASE`、`PRODUCTION_MODEL`、`PRODUCTION_API_KEY`；这里只留 key 名和输出上限 |
 | `verify.llm_scope` | 验证范围：`none` / `violations` / `all` / `sampled` |
-| `verify.max_samples` | 单次最多验证多少条；`0` 为不限。先跑试点就填 1000 |
+| `verify.max_samples` | 单次最多验证多少条；`0` 为不限。先跑试点就填 100 或 200 |
 | `verify.skip_historical` | 是否跳过历史发现的教师复核，默认 `true` |
-| `verify.model`、`base_url`、`api_key_env` | 留空时复用教师；填了就换独立验证模型 |
+| `verify.model`、`base_url`、`api_key_env` | 现在没配，默认复用教师；要独立验证模型时再加这三项（必要时加 `max_tokens`） |
+| `save_debug` | 默认 `false`；开启后才把教师解析失败的原始输出写到 `debug/` |
 | `ocr` | 天枢 OCR 地址和超时 |
 
 `scripts/base_bench` 也读这个文件的 `paths`（`uploads`、`bench_output`、`gold_reports`），环境变量 `BENCH_*` 优先。
@@ -223,14 +238,14 @@ scripts/
 ## 8. 常用命令
 
 ```bash
-# 第一次全量
+# 第一次全量（默认每 20 篇一批）
 python -m sft_pipeline
 
 # 中断后续跑（材料/种子/细化/验证都跳过已完成）
 python -m sft_pipeline --resume
 
-# 先跑 1000 条试点：把 config.verify.max_samples 改成 1000，再执行
-python -m sft_pipeline --resume
+# 先跑小试点：20 篇、200 条验证
+python -m sft_pipeline --max-docs 20 --max-samples 200
 
 # 试点通过后放量：max_samples 改回 0，继续 --resume
 python -m sft_pipeline --resume
@@ -243,7 +258,7 @@ python -m sft_pipeline --resume
 python -m sft_pipeline --drop-garbled
 ```
 
-> `max_docs=0` 会处理全部 1106 篇，第一次会先抽文本/OCR，耗时会很长；中断后用 `--resume` 继续。OCR 结果会缓存到 `data/minerU`，下次不用重抽。
+> 流水线是串行的。`max_docs=0` 会处理全部 1106 篇，第一次会先抽文本/OCR，耗时会很长；中断后用 `--resume` 继续。OCR 结果会缓存到 `data/minerU`，下次不用重抽。
 
 ## 9. 质量检查
 

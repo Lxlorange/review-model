@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 
 from ..catalog import EXCLUDED_TASK_CODES, IN_TEXT_ONLY_CODES, family_of
-from ..io_util import garbled_reason
+from ..io_util import garbled_reason, has_fake_hanzi
 from ..schema import ANSWER_KEYS, FAMILIES, LABELS
 
 CLAUSE_NUMBER = re.compile(r"第\s*\d+(?:\.\d+)+\s*条")
@@ -22,7 +22,7 @@ SPLIT_SEED = 20261010
 TARGET_TOTAL = 20000
 
 
-def prepare(samples):
+def prepare(samples, quota=None):
     """返回 (保留, 丢弃原因计数)。同一标准的改写件跟原件走同一组。"""
     fail_map, review_map = contradictions(samples)
     kept = []
@@ -40,6 +40,9 @@ def prepare(samples):
     deduped, removed = dedupe(kept)
     reasons["重复"] += removed
     merged = group_samples(deduped)
+    if quota:
+        merged, dropped = rebalance(merged, quota)
+        reasons["类型配额削峰"] += dropped
     return merged, reasons
 
 
@@ -112,6 +115,55 @@ def group_samples(samples):
     return merged
 
 
+def rebalance(samples, quota):
+    """按上限削峰：单类占比和单任务编码条数。
+
+    max_family_share：单类占比上限。按“只削这一类”的公式算保留数，削完占比正好到上限。
+    max_per_task：单个任务编码最多保留多少条。
+    """
+    if not samples or not quota:
+        return samples, 0
+    kept = list(samples)
+    dropped = 0
+
+    share = float(quota.get("max_family_share") or 0)
+    if 0 < share < 1:
+        total = len(kept)
+        groups = defaultdict(list)
+        for sample in kept:
+            groups[sample.task_family].append(sample)
+        if len(groups) > 1:
+            out = []
+            for family, rows in groups.items():
+                original = len(rows)
+                if original > share * total:
+                    keep = int(share * (total - original) / (1 - share))
+                    keep = max(1, min(original, keep))
+                    if keep < original:
+                        seed = int(hashlib.sha1(family.encode("utf-8")).hexdigest()[:8], 16)
+                        rows = random.Random(SPLIT_SEED + seed).sample(rows, keep)
+                        dropped += original - keep
+                out.extend(rows)
+            kept = out
+
+    max_task = int(quota.get("max_per_task") or 0)
+    if max_task > 0:
+        groups = defaultdict(list)
+        for sample in kept:
+            groups[sample.task_code].append(sample)
+        out = []
+        for code, rows in groups.items():
+            original = len(rows)
+            if original > max_task:
+                seed = int(hashlib.sha1(code.encode("utf-8")).hexdigest()[:8], 16)
+                rows = random.Random(SPLIT_SEED + seed).sample(rows, max_task)
+                dropped += original - max_task
+            out.extend(rows)
+        kept = out
+
+    return kept, dropped
+
+
 def reject_reason(sample):
     if sample.status == "needs_family":
         return "历史发现跨类，未归入单一主任务"
@@ -141,6 +193,8 @@ def reject_reason(sample):
         return "含替换字符"
     if garbled_reason(sample.material) or garbled_reason(str(answer.get("问题原文", ""))):
         return "含乱码"
+    if has_fake_hanzi(sample.material) or has_fake_hanzi(str(answer.get("问题原文", ""))):
+        return "含伪汉字"
     if any(key not in answer for key in ANSWER_KEYS):
         return "答案字段缺失"
     problem = f"{answer.get('存在的问题', '')}{answer.get('修改建议', '')}"
@@ -240,12 +294,17 @@ def to_messages(sample, split):
     }
 
 
-def report(samples, splits, reasons):
+def report(samples, splits, reasons, quota=None):
     by_split = Counter(splits.values())
     by_family = Counter(sample.task_family for sample in samples)
+    by_label = Counter(sample.label for sample in samples)
+    by_task = Counter(sample.task_code for sample in samples)
     by_verify = Counter(sample.verify_status or "未验证" for sample in samples)
     findings = sum(len(sample.findings) for sample in samples)
     multi = sum(1 for sample in samples if len(sample.findings) > 1)
+    quota = quota or {}
+    min_per_task = int(quota.get("min_per_task") or 0)
+    gaps = sorted(code for code, count in by_task.items() if code and count < min_per_task) if min_per_task else []
     train_family = Counter(
         sample.task_family
         for sample in samples
@@ -259,9 +318,14 @@ def report(samples, splits, reasons):
         "dropped": dict(reasons),
         "by_split_standards": dict(by_split),
         "by_family": dict(by_family),
+        "by_label": dict(by_label),
+        "by_task_code": dict(by_task),
         "by_verify": dict(by_verify),
         "train_by_family": dict(train_family),
         "family_share": _share(by_family),
+        "label_share": _share(by_label),
+        "quota": quota,
+        "task_gaps": gaps,
     }
 
 

@@ -3,9 +3,6 @@
     "standards": "data/inputs/standards",
     "uploads": "data/inputs/uploads",
     "tasks": "data/inputs/tasks",
-    "terminology": "data/inputs/terminology",
-    "review_data": "data/inputs/review_data",
-    "rule_sources": "data/inputs/rule_sources",
     "rules": "sft_pipeline/rules/gb11_full.md",
     "skills": "sft_pipeline/skills",
     "ocr_cache": "data/minerU",
@@ -15,27 +12,22 @@
   },
   "max_docs": 0,
   "max_drafts": 0,
-  "family_passes": {
-    "规范性审查": 1,
-    "语言表达": 5,
-    "内部一致性": 2
+  "batch_docs": 20,
+  "save_debug": true,
+  "quota": {
+    "max_family_share": 0.5,
+    "max_per_task": 200,
+    "min_per_task": 20
   },
   "teacher": {
-    "base_url": "",
     "api_key_env": "PRODUCTION_API_KEY",
-    "model": "",
     "max_tokens": 8192
   },
   "verify": {
     "enabled": true,
     "llm_scope": "all",
-    "sample_rate": 0.2,
     "skip_historical": true,
-    "max_samples": 100,
-    "max_tokens": 1024,
-    "model": "",
-    "base_url": "",
-    "api_key_env": ""
+    "max_samples": 100
   },
   "ocr": {
     "base_url": "http://10.100.100.99:8000",

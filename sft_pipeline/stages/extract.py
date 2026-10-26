@@ -21,18 +21,26 @@ MIN_CJK_RATIO = 0.2
 POLL_SECONDS = 10
 
 
-def run(standards_dir, out, max_docs=0, ocr_config=None, cache_dir=None):
+def list_pdfs(standards_dir, max_docs=0):
     root = Path(standards_dir) if standards_dir else None
-    report = {"pdf": 0, "existing": 0, "text": 0, "ocr": 0, "cache": 0, "garbled_existing": 0, "rejected": {}}
     if root is None or not root.exists():
-        log("没有已发布标准目录，跳过文本抽取")
+        return []
+    paths = sorted(item for item in root.glob("*.pdf") if not _is_rule_file(item.name))
+    return paths[:max_docs] if max_docs else paths
+
+
+def run(standards_dir, out, max_docs=0, ocr_config=None, cache_dir=None, paths=None):
+    report = {"pdf": 0, "existing": 0, "text": 0, "ocr": 0, "cache": 0, "garbled_existing": 0, "rejected": {}}
+    if paths is None:
+        paths = list_pdfs(standards_dir, max_docs)
+    else:
+        paths = [Path(item) for item in paths]
+    if not paths:
+        log("没有可抽取的 PDF，跳过文本抽取")
         return report
     ocr_config = ocr_config or {}
     ocr = OcrClient(ocr_config["base_url"], ocr_config.get("timeout_s", 7200)) if ocr_config.get("base_url") else None
     cache = OcrCache(cache_dir) if cache_dir else None
-    paths = sorted(item for item in root.glob("*.pdf") if not _is_rule_file(item.name))
-    if max_docs:
-        paths = paths[:max_docs]
     report["pdf"] = len(paths)
     rejected = Counter()
     log(f"抽文本：{len(paths)} 份 PDF，已有同名 txt 的会跳过")
@@ -58,6 +66,7 @@ def run(standards_dir, out, max_docs=0, ocr_config=None, cache_dir=None):
         except Exception as exc:
             reason = f"抽取失败: {type(exc).__name__}"
         if reason and ocr is not None:
+            log(f"[{index}/{len(paths)}] {path.name} -> 提交 MinerU OCR")
             try:
                 text = drop_garbled_lines(ocr.parse(path))
                 reason = _quality_reason(text) or garbled_reason(text)

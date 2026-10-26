@@ -18,6 +18,7 @@ def run(seeds, teacher, rulebook, path, done=None):
     pending = [seed for seed in seeds if seed.sample_id not in done]
     log(f"细化：待生成 {len(pending)} 条，已跳过 {len(seeds) - len(pending)} 条")
     written = 0
+    written_samples = []
     bad_codes = 0
     failed = 0
     call_failed = 0
@@ -33,7 +34,8 @@ def run(seeds, teacher, rulebook, path, done=None):
         if not suggestion:
             failed += 1
             debug_path = dump_text(path, f"refine_suggest_{seed.sample_id}", raw)
-            log(f"[{index}/{len(pending)}] {seed.sample_id} -> 建议者解析失败，已跳过；原始输出见 {debug_path}")
+            suffix = f"原始输出见 {debug_path}" if debug_path else "未保存原始输出"
+            log(f"[{index}/{len(pending)}] {seed.sample_id} -> 建议者解析失败，已跳过；{suffix}")
             continue
         try:
             rows, raw = _edit(seed, suggestion, editor, teacher, rulebook)
@@ -44,7 +46,8 @@ def run(seeds, teacher, rulebook, path, done=None):
         if not rows:
             failed += 1
             debug_path = dump_text(path, f"refine_edit_{seed.sample_id}", raw)
-            log(f"[{index}/{len(pending)}] {seed.sample_id} -> 编辑者解析失败，已跳过；原始输出见 {debug_path}")
+            suffix = f"原始输出见 {debug_path}" if debug_path else "未保存原始输出"
+            log(f"[{index}/{len(pending)}] {seed.sample_id} -> 编辑者解析失败，已跳过；{suffix}")
             continue
         changed = [row for row in rows if not _same(seed, row)]
         if not changed:
@@ -66,10 +69,12 @@ def run(seeds, teacher, rulebook, path, done=None):
                 continue
             append_jsonl(path, row.to_dict())
             written += 1
+            written_samples.append(row)
             produced += 1
         elapsed = time.monotonic() - started
         log(f"[{index}/{len(pending)}] {seed.sample_id} ({seed.task_code}) -> {produced} 条 ({elapsed:.1f}s)")
     log(f"细化完成：新增 {written} 条，未改动 {unchanged} 条，编码不合规 {bad_codes} 条，解析失败 {failed} 条，教师调用失败 {call_failed} 条")
+    return written_samples
 
 
 def _same(seed, row):
