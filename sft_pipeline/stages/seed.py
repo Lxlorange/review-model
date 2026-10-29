@@ -7,7 +7,7 @@ from collections import Counter
 
 from ..catalog import OUTPUT_CONTRACT, ROUTES, agents_for, codes_for
 from ..io_util import append_jsonl, dump_text, log, parse_samples
-from ..rules import case_text, clause_text, exclusion_text, task_text
+from ..rules import case_text, clause_text, exclusion_text, skill_text, task_text
 from ..schema import Sample, empty_answer
 from ..teacher import TeacherError
 
@@ -26,6 +26,7 @@ def run(materials, teacher, rulebook, path, done=None, family_passes=None):
         item["id"]: {
             "tasks": task_text(item["id"]),
             "clauses": clause_text(item["id"], rulebook),
+            "skills": skill_text(item["id"]),
             "cases": case_text(item["id"]),
             "excluded": excluded,
         }

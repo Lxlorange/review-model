@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--max-docs", type=int, default=None, help="覆盖 config.max_docs；0 为全部")
     parser.add_argument("--max-samples", type=int, default=None, help="覆盖 verify.max_samples；0 为全部")
     parser.add_argument("--batch-docs", type=int, default=None, help="覆盖 config.batch_docs；0 为不分批")
+    parser.add_argument("--clean-only", action="store_true", help="只用现有 verified.jsonl 重跑清洗，不调教师")
     parser.add_argument(
         "--drop-garbled",
         action="store_true",
@@ -46,6 +47,9 @@ def main():
     paths = config["paths"]
     out = ROOT / paths["output"]
     out.mkdir(parents=True, exist_ok=True)
+    if args.clean_only:
+        _clean(out, use_verified=True, quota=config.get("quota"))
+        return
     resume = args.resume or args.drop_garbled
     if not resume:
         for name in ("materials.jsonl", "seeds.jsonl", "refined.jsonl", "verified.jsonl", "review.jsonl", "sources.jsonl"):

@@ -45,7 +45,7 @@ def run(samples, teacher, rulebook, path, done=None, config=None):
             call_failed += 1
             log(f"[{index}/{len(pending)}] {sample.sample_id} -> 验证调用失败，未写入，可重试")
             continue
-        if raw:
+        if raw and verdict == "uncertain":
             dump_text(path, f"verify_{sample.sample_id}", raw)
         sample.verify_status = verdict
         sample.verify_reason = reason

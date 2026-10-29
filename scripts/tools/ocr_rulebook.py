@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from sft_pipeline.io_util import garbled_reason, log
 from sft_pipeline.stages.extract import OcrCache, OcrClient, _quality_reason
 
-PDF = ROOT / "data/inputs/rule_sources/GB_T 1.1节选.pdf"
+PDF = ROOT / "data/inputs/rule_sources/GB_T1.1-2020标准化工作导则.pdf"
 OUT = ROOT / "sft_pipeline/rules/gb11_full.md"
 CACHE = ROOT / "data/minerU"
 
@@ -26,14 +26,14 @@ def main():
     else:
         log("提交 MinerU OCR ...")
         started = time.monotonic()
-        text = OcrClient("http://10.100.100.99:8000", timeout_s=1800).parse(PDF)
+        text = OcrClient("http://220.154.140.153:8001", timeout_s=1800).parse(PDF)
         cache.put(PDF, text)
         log(f"OCR 完成：{len(text)} 字，{round(time.monotonic() - started, 1)}s")
 
     lines = _clean(text)
     header = (
         "# GB/T 1.1-2020 标准化工作导则 第1部分：标准化文件的结构和起草规则（节选）\n\n"
-        "> 由 data/inputs/rule_sources/GB_T 1.1节选.pdf 经 MinerU OCR 并清理乱码；供 sft_pipeline 按条号查询。\n\n"
+        "> 由 data/inputs/rule_sources/GB_T1.1-2020标准化工作导则.pdf 经 MinerU OCR 并清理乱码；供 sft_pipeline 按条号查询。\n\n"
     )
     OUT.write_text(header + "\n".join(lines), encoding="utf-8")
     log(f"写出 {OUT}：{len(lines)} 行，{len(header) + sum(len(line) + 1 for line in lines)} 字")
@@ -75,7 +75,7 @@ def _clean(text):
                 run = 0
         if hanzi and (bad / len(hanzi) > 0.15 or longest >= 8):
             continue
-        heading = re.match(r"^(1[0-4]|[1-9])(?:\.\d+)*\s*\S", line)
+        heading = re.match(r"^(1[0-4]|[1-9]|[CD])(?:\.\d+)*\s*\S", line)
         if len(hanzi) < 2 and not heading:
             continue
         if re.search(r"[õÏ³¦¬]", line) and len(hanzi) < 6:

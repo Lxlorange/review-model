@@ -17,7 +17,6 @@ from .catalog import (
     tasks_for,
 )
 
-_OUTSIDE = re.compile(r"(?<![.\d])((?:[67]|10)(?:\.\d+)+|[CD](?:\.\d+)+)")
 _ANY_CLAUSE = re.compile(r"(?<![.\d])((?:\d{1,2})(?:\.\d+)+|[CD](?:\.\d+)+)")
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -126,7 +125,7 @@ def case_text(agent_id):
 def clause_text(agent_id, book, limit=5000):
     prefixes = CLAUSES.get(agent_id) or []
     if not prefixes:
-        text = "本智能体的依据在第 6、7、10 章或附录中，当前摘录没有对应条款；按任务表和案例出题。"
+        text = "本智能体的任务表里没有可用条款；按任务表和案例出题，不要编造条文。"
     elif book is None:
         text = "规则摘录文件没有读到，出题时不要凭记忆编造章条号。"
     else:
@@ -136,9 +135,6 @@ def clause_text(agent_id, book, limit=5000):
             text = text[: limit - 20].rstrip() + "\n…（规则摘录在此截断）"
         if not text:
             text = "规则摘录里没有切出对应条款，出题时不要凭记忆编造章条号。"
-    missing = _unavailable(agent_id)
-    if missing:
-        text += "\n\n任务表中的以下依据不在第 8、9 章摘录中：" + "、".join(missing) + "。出题时不要凭记忆编造具体条文。"
     return text
 
 
@@ -148,15 +144,6 @@ def exclusion_text():
         if item["included"] == "不纳入":
             lines.append(f"- {item['code']} {item['element']}/{item['subelement']} 不纳入")
     return "\n".join(lines)
-
-
-def _unavailable(agent_id):
-    found = []
-    for item in tasks_for(agent_id):
-        for clause in _OUTSIDE.findall(item.get("basis") or ""):
-            if clause not in found:
-                found.append(clause)
-    return found
 
 
 def _dedupe(prefixes):

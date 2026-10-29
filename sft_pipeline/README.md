@@ -40,7 +40,7 @@ scripts/
 | 生产记录 | `data/inputs/tasks` | 713 次真实审查、3118 条 findings |
 | 术语库 | `data/inputs/terminology` | 术语类任务参考 |
 | 生产报告 | `data/inputs/review_data` | 基模对比参考；不是专家金标 |
-| 规则原始件 | `data/inputs/rule_sources` | GB/T 1.1 节选、100 例 PDF |
+| 规则原始件 | `data/inputs/rule_sources` | GB/T 1.1 全文、100 例 PDF |
 | OCR 缓存 | `data/minerU` | MinerU 结果和索引，重跑时免重复 OCR |
 | 教师 API | `.env` | `PRODUCTION_API_KEY`、`PRODUCTION_API_BASE`、`PRODUCTION_MODEL` |
 
@@ -96,6 +96,31 @@ scripts/
 `--resume` **不会**删除 `verified.jsonl`；这既是优点（不会重复花钱），也是坑（改了验证提示词后旧结论还在）。改规则或改提示词后，记得删 `verified.jsonl`。
 
 > **切换到确定性切片后的第一次运行**：旧的 `materials.jsonl` 没有 `kind`/`span_start`，不能和新切片混用。请不加 `--resume` 跑一次全量；或者在确认备份后清空 `data/runs/sft` 里的 `materials.jsonl`、`seeds.jsonl`、`refined.jsonl`、`verified.jsonl`、`review.jsonl`。
+
+### 改代码/改提示词后，删什么
+
+`--resume` 跳过的是**具体条目**，不是整个阶段；条目的 ID 不随代码变化。所以要按改动的层删：
+
+| 改动位置 | 要删 | `--resume` 会重跑 |
+| --- | --- | --- |
+| `clean.py`（过滤、配额） | 不用删 | 只重跑 clean |
+| 验证提示词/模型 | `verified.jsonl`、`review.jsonl` | 验证、clean |
+| 细化提示词/模型 | `refined.jsonl`、`verified.jsonl`、`review.jsonl` | 细化、验证、clean |
+| 种子提示词/模型 | `seeds.jsonl`、`refined.jsonl`、`verified.jsonl`、`review.jsonl`、`clean/` | 种子、细化、验证、clean |
+| 切片器 | `materials.jsonl` 及下游 | 切片、种子、细化、验证、clean |
+| 抽文本/OCR | 对应 `.txt` 或 `data/minerU` 缓存条目 | 抽文本及下游 |
+
+### 快速迭代：5 篇 pilot
+
+```bash
+# 第一次
+python -m sft_pipeline --config sft_pipeline/config.pilot.json
+
+# 改完代码/提示词后
+python -m sft_pipeline --config sft_pipeline/config.pilot.json --resume
+```
+
+`config.pilot.json` 只处理 5 篇、每批 5 篇、最多验证 500 条，输出到 `data/runs/sft_pilot`，不会动正式目录。5 篇大约 800 个出题组，迭代一次比 20 篇快很多。确认没问题后，再跑 `sft_pipeline/config.json`。
 
 ## 5. 验证（RF-03）
 
@@ -253,6 +278,9 @@ python -m sft_pipeline --resume
 # 重新验证（改了提示词或规则后）
 rm data/runs/sft/verified.jsonl data/runs/sft/review.jsonl
 python -m sft_pipeline --resume
+
+# 只重跑清洗（不调教师，用现有 verified.jsonl）
+python -m sft_pipeline --clean-only
 
 # 丢弃上次标记为乱码的文档，重抽
 python -m sft_pipeline --drop-garbled

@@ -206,6 +206,15 @@ def reject_reason(sample):
         if answer.get("存在的问题", "").strip() or answer.get("修改建议", "").strip():
             return "不适用仍写了问题"
         return ""
+    if sample.label == "合规":
+        quote = answer.get("问题原文", "").strip()
+        if not answer.get("所处位置", "").strip() or not quote:
+            return "缺少位置或原文"
+        if not answer.get("规则依据", "").strip():
+            return "合规缺少规则依据"
+        if not _in_material(quote, sample.material):
+            return "原文不在材料中"
+        return ""
     quote = answer.get("问题原文", "").strip()
     if not answer.get("所处位置", "").strip() or not quote:
         return "缺少位置或原文"

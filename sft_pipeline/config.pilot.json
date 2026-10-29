@@ -1,0 +1,36 @@
+{
+  "paths": {
+    "standards": "data/inputs/standards",
+    "uploads": "data/inputs/uploads",
+    "tasks": "data/inputs/tasks",
+    "rules": "sft_pipeline/rules/gb11_full.md",
+    "skills": "sft_pipeline/skills",
+    "ocr_cache": "data/minerU",
+    "output": "data/runs/sft_pilot",
+    "bench_output": "data/runs/bench",
+    "gold_reports": "data/inputs/review_data/prod_生产 5001/报告"
+  },
+  "max_docs": 5,
+  "max_drafts": 0,
+  "batch_docs": 5,
+  "save_debug": false,
+  "quota": {
+    "max_family_share": 0.5,
+    "max_per_task": 200,
+    "min_per_task": 20
+  },
+  "teacher": {
+    "api_key_env": "PRODUCTION_API_KEY",
+    "max_tokens": 8192
+  },
+  "verify": {
+    "enabled": true,
+    "llm_scope": "all",
+    "skip_historical": true,
+    "max_samples": 500
+  },
+  "ocr": {
+    "base_url": "http://10.100.100.99:8000",
+    "timeout_s": 7200
+  }
+}

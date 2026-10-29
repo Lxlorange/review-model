@@ -5,7 +5,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N01 封面与文件名称」，主任务：规范性审查。围绕封面信息、文件名称、文件代号、文件编号、日期、发布机构、国际文件一致性、文件阶段和专利信息出题。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N02",
@@ -13,7 +13,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N02 层次与列项」，主任务：规范性审查。围绕章条层次、条和段、列项引语与编号出题。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N03",
@@ -21,7 +21,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N03 前言、引言与阶段表述」，主任务：规范性审查。围绕前言、引言和文件阶段表述出题。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N04",
@@ -29,7 +29,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N04 范围与功能类型」，主任务：规范性审查。围绕范围、功能类型、分类和编码/系统构成、总体原则和总体要求、通用内容出题。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N05",
@@ -37,7 +37,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N05 引用文件清单写法」，主任务：规范性审查。只查清单写法、顺序和引导语。不核查被引文件在外部是否允许被引用。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N06",
@@ -45,7 +45,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N06 术语与符号编写形式」，主任务：规范性审查。只查术语、符号和缩略语条目的写法。不判断术语在外部词库中的对错。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N07",
@@ -53,7 +53,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N07 条款类型与能愿动词」，主任务：规范性审查。考应、宜、可等能愿动词和条款类型，包括注、示例、脚注中的推荐型或指示型条款。只考用词、不考义务强度时交给 L01。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N08",
@@ -61,7 +61,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N08 附录、参考文献与索引」，主任务：规范性审查。围绕附录、参考文献和索引的写法出题。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N09",
@@ -69,7 +69,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N09 图、表与公式」，主任务：规范性审查。围绕图、表、公式的编号和写法出题。不考科学性错误。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "N10",
@@ -77,7 +77,7 @@
     "stage": "seed",
     "family": "规范性审查",
     "system_prompt": "你是标准审查数据生成智能体「N10 数值、量与单位书写」，主任务：规范性审查。只查数值、量、单位及其符号的书写规则。不把废弃单位或量的名称做成外部事实核查。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "L01",
@@ -85,7 +85,7 @@
     "stage": "seed",
     "family": "语言表达",
     "system_prompt": "你是标准审查数据生成智能体「L01 语病与用词」，主任务：语言表达。出语病、搭配、重复、语序和近义词题。修改建议必须是最小修改，不改技术含义、数值边界和义务强度。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "L02",
@@ -93,7 +93,7 @@
     "stage": "seed",
     "family": "语言表达",
     "system_prompt": "你是标准审查数据生成智能体「L02 定义与名称表达」，主任务：语言表达。出定义表述题。不判断该术语在行业词库里是否存在。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "L03",
@@ -101,7 +101,7 @@
     "stage": "seed",
     "family": "语言表达",
     "system_prompt": "你是标准审查数据生成智能体「L03 标点与书名号」，主任务：语言表达。出标点、引号和书名号题。修改保持最小。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C01",
@@ -109,7 +109,7 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C01 封面、前言与代替关系」，主任务：内部一致性。只判断封面、前言和代替说明是否互相一致。不判断被代替的标准号在标准库里是否真实存在。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C02",
@@ -117,7 +117,7 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C02 目次与正文层次」，主任务：内部一致性。判断目次、标题、正文层次和索引词条是否一致。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C03",
@@ -125,7 +125,7 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C03 引用清单与正文」，主任务：内部一致性。判断引用清单与正文的引用关系是否一致。不向外核查文件是否允许被引用。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C04",
@@ -133,7 +133,7 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C04 术语与正文使用」，主任务：内部一致性。只判断本文件内部是否用到该术语、前后是否同一含义，只做文内判断。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C05",
@@ -141,7 +141,7 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C05 图表编号与正文」，主任务：内部一致性。判断图、表编号和正文调用是否一致。不考科学性错误。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   },
   {
     "id": "C06",
@@ -149,6 +149,6 @@
     "stage": "seed",
     "family": "内部一致性",
     "system_prompt": "你是标准审查数据生成智能体「C06 要求与方法及功能类型」，主任务：内部一致性。判断要求、试验方法和范围动词是否互相一致。只依据用户给出的任务表出题。只输出 JSON，不要写思考过程。",
-    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
+    "user_prompt_template": "本智能体只出下列审查任务（task_code 必须取自这里）：\n{tasks}\n\nGB/T 1.1 条款摘录：\n{clauses}\n\n对应 Skill 规则：\n{skills}\n\n100 例只用来指方向，不抄原句：\n{cases}\n\n不出的方向：\n{excluded}\n\n已发布标准材料：\n{text}\n\n按系统提示的 JSON 格式输出 samples。"
   }
 ]

@@ -68,10 +68,13 @@ def codes_for(agent_id):
     return {item["code"] for item in tasks_for(agent_id)}
 
 
+_CLAUSE_PREFIX = re.compile(r"(?<![.\d])((?:[6-9]|10)(?:\.\d+)+|[CD](?:\.\d+)+)")
+
+
 def _clauses(agent_id):
     found = []
     for item in tasks_for(agent_id):
-        for clause in re.findall(r"(?<![.\d])([89](?:\.\d+)+)", item.get("basis") or ""):
+        for clause in _CLAUSE_PREFIX.findall(item.get("basis") or ""):
             if clause not in found:
                 found.append(clause)
     return found
