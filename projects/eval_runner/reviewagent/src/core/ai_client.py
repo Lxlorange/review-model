@@ -253,7 +253,22 @@ class ChatCompletions:
         _mt = max_tokens if max_tokens is not None else os.environ.get("MODEL_MAX_TOKENS")
         if _mt:
             try:
-                payload["max_tokens"] = int(_mt)
+                requested = int(_mt)
+                # 按模型上下文动态收紧 max_tokens，避免 input + output 超过 64k。
+                # 中文按 1 字符≈1 token 保守估计；英文/JSON 通常更少，留出 reserve。
+                context = int(os.environ.get("MODEL_CONTEXT_TOKENS", "65536"))
+                reserve = int(os.environ.get("MODEL_OUTPUT_RESERVE", "2048"))
+                input_chars = sum(len(str(m.get("content") or "")) for m in messages)
+                if tools:
+                    input_chars += len(json.dumps(tools, ensure_ascii=False))
+                cap = max(256, context - input_chars - reserve)
+                payload["max_tokens"] = max(256, min(requested, cap))
+                if requested > cap:
+                    print(
+                        f"[ai_client] max_tokens {requested} -> {payload['max_tokens']} "
+                        f"(context={context}, input≈{input_chars}, reserve={reserve})",
+                        flush=True,
+                    )
             except (TypeError, ValueError):
                 pass
 

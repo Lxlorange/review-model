@@ -69,6 +69,10 @@ def review_document(endpoint, doc, num_runs, store):
     env["PYTHONIOENCODING"] = "utf-8"
     if endpoint.get("max_tokens"):
         env["MODEL_MAX_TOKENS"] = str(endpoint["max_tokens"])
+    if endpoint.get("context_tokens"):
+        env["MODEL_CONTEXT_TOKENS"] = str(endpoint["context_tokens"])
+    if endpoint.get("reserve_tokens"):
+        env["MODEL_OUTPUT_RESERVE"] = str(endpoint["reserve_tokens"])
     if endpoint.get("timeout"):
         env["API_TIMEOUT_S"] = str(endpoint["timeout"])
     # 让 reviewagent 每步模型调用都打到终端，服务端不设这个变量

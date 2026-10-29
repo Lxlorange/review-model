@@ -83,6 +83,8 @@ def main():
     parser.add_argument("--model", default="")
     parser.add_argument("--key", default="")
     parser.add_argument("--max-tokens", type=int, default=0)
+    parser.add_argument("--context-tokens", type=int, default=65536)
+    parser.add_argument("--reserve-tokens", type=int, default=2048)
     parser.add_argument("--timeout", type=float, default=0)
     parser.add_argument("--num-runs", type=int, default=1)
     parser.add_argument("--workers", type=int, default=1, help="默认串行")
@@ -111,10 +113,13 @@ def main():
         "base_url": base,
         "api_key": key,
         "max_tokens": max_tokens,
+        "context_tokens": args.context_tokens,
+        "reserve_tokens": args.reserve_tokens,
         "timeout": timeout,
         "extra": {},
     }
-    print(f"模型 {model}  {base}  文档 {len(docs)}  max_tokens={max_tokens}  timeout={timeout}s", flush=True)
+    print(f"模型 {model}  {base}  文档 {len(docs)}  max_tokens={max_tokens}  "
+          f"context={args.context_tokens}  reserve={args.reserve_tokens}  timeout={timeout}s", flush=True)
     if args.dry_run:
         for doc in docs:
             print(f"  {doc.doc_id}  {doc.path}", flush=True)
