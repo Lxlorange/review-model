@@ -12,6 +12,7 @@ import shutil
 from pathlib import Path
 
 from . import io_util
+from .env import load_env
 from .io_util import log, read_jsonl, write_jsonl
 from .rules import load_rulebook
 from .schema import Material, sample_from_dict
@@ -38,7 +39,7 @@ def main():
         help="丢弃上次标记为乱码的文档：改名 txt，删除对应材料/种子/细化/验证，随后重抽",
     )
     args = parser.parse_args()
-    _load_env(ROOT / ".env")
+    load_env(PROJECT_ROOT / ".env")
     config_path = Path(args.config)
     if not config_path.is_absolute():
         config_path = PROJECT_ROOT / config_path
@@ -272,21 +273,6 @@ def _verifier(config, teacher):
         model=item.get("model") or teacher_item.get("model") or os.environ.get("PRODUCTION_MODEL") or "",
         max_tokens=item.get("max_tokens", 1024),
     )
-
-
-def _load_env(path):
-    """读仓库根目录 .env；已有的 shell 环境变量优先。"""
-    if not path.is_file():
-        return
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and not os.environ.get(key):
-            os.environ[key] = value
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 
 import json
 import re
-import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -14,41 +13,6 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 SKILL_RE = re.compile(r"(?:0[1-9]|1[0-4])_[a-z0-9_]+")
-
-
-def _pdf_to_docx(pdf_path, out_dir):
-    """生产定位只接受 docx/doc。送审文件是 pdf 时，用 LibreOffice 转一份给定位。"""
-    from core.doc_verifier import _find_libreoffice
-
-    lo = _find_libreoffice()
-    if not lo:
-        return None, "未找到 LibreOffice，字符定位未运行"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    profile = out_dir / "lo_profile"
-    profile.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [
-            lo,
-            f"-env:UserInstallation={profile.resolve().as_uri()}",
-            "--headless",
-            "--norestore",
-            "--convert-to",
-            "docx",
-            "--outdir",
-            str(out_dir),
-            pdf_path,
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-    )
-    expected = out_dir / (Path(pdf_path).stem + ".docx")
-    if expected.is_file():
-        return str(expected), "已用 LibreOffice 把 pdf 转成 docx，再做字符定位"
-    tail = (proc.stderr or proc.stdout or "").strip()[-400:]
-    return None, f"LibreOffice 未生成 docx：{tail}"
 
 
 def _skills_from_args(raw, skills):
@@ -129,9 +93,7 @@ def main():
         if location:
             out["location_note"] = "使用同名 docx/doc 做字符定位"
         elif doc_path and str(doc_path).lower().endswith(".pdf"):
-            converted, note = _pdf_to_docx(doc_path, Path(spec["data_dir"]) / "location_docx")
-            location = converted
-            out["location_note"] = note
+            out["location_note"] = "PDF 由 MinerU 解析；不调用 LibreOffice，字符定位未运行"
         else:
             out["location_note"] = "没有 pdf 或 docx，字符定位未运行"
 

@@ -30,7 +30,12 @@
     "max_samples": 500
   },
   "ocr": {
-    "base_url": "http://220.154.140.153:8001",
-    "timeout_s": 7200
+    "base_url": "",
+    "backend": "vlm-engine",
+    "timeout_s": 7200,
+    "lang": "ch",
+    "formula_enable": true,
+    "table_enable": true,
+    "priority": 100
   }
 }

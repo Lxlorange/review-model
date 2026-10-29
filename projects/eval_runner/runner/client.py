@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .store import job_key
 
-ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT_ROOT.parents[1]
 AGENT_JOB = Path(__file__).resolve().parent / "agent_job.py"
 
 
@@ -75,7 +76,7 @@ def review_document(endpoint, doc, num_runs, store):
         proc = subprocess.Popen(
             # -u：子进程不缓冲，模型每一步才能实时看到
             [sys.executable, "-u", str(AGENT_JOB), str(spec_path)],
-            cwd=str(ROOT),
+            cwd=str(PROJECT_ROOT),
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

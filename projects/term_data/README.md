@@ -20,10 +20,10 @@
 
 ```bash
 # 1. 去重，生成 terms.jsonl（默认最多 10 万条术语；0 为不限）
-/d/Compiler/anaconda3/envs/ZJXK/python.exe projects/term_data/build_terms.py --max-terms 100000
+python projects/term_data/build_terms.py --max-terms 100000
 
 # 2. 生成独立 SFT 数据，按标准号分 train/dev/accept
-/d/Compiler/anaconda3/envs/ZJXK/python.exe projects/term_data/build_sft.py
+python projects/term_data/build_sft.py
 
 # 3. 训练前冻结（复用 sft_train，代码不改）
 cd projects/train

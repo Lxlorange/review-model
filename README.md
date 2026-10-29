@@ -8,16 +8,25 @@
 review-model/
   projects/
     eval_runner/       # 模块1：文档 + 模型 -> 审查结果.md
+      .env             # 生产 / Qwen / VL
       reviewagent/
       runner/
     eval_compare/      # 模块2：多份报告 -> 相对指标
+      .env             # 无 API
     sft_data/          # 模块3：审查 SFT 数据
+      .env             # 教师 / MinerU
+      DATA_CONTRACT.md
       sft_pipeline/
-      tools/           # OCR / 规则库 / 划分冻结
+        mineru.py      # MinerU vlm-engine 客户端
+      tools/
+        build_rule_matrix.py
+        mineru_vl.py
     term_data/         # 模块3b：术语 SFT 数据（独立）
+      .env
       build_terms.py
       build_sft.py
     train/             # 模块4：LoRA 训练
+      .env             # 无 API
       sft_train/
   data/
     inputs/            # 只放源文件，不放审查结果
@@ -30,15 +39,17 @@ review-model/
       terminology/     # 术语库原始 CSV（897 MB）
       standards/       # 1062 篇已发布标准 PDF
       rule_sources/    # GB/T 1.1 全文、100 例 PDF
-    minerU/            # 空；旧缓存已删，等新 MinerU
+    minerU/            # MinerU 缓存；由 tools/mineru_vl.py 填充
     runs/
       eval/
       sft/
       term_sft/
   plan/                # 原方案，未修改
-  .env / .env.example
   README.md
 ```
+
+根目录不再放 `.env`；每个项目用自己的 `.env`，模板是同目录的 `.env.example`。
+旧的根 `.env` / `.env.example` 已备份到 `ref\_from_review_model\env\`。
 
 旧的生产审查结果全部移出输入目录，放在：
 
@@ -99,21 +110,28 @@ D:\Code\ZJXK\ref\_from_review_model\data\prod_review_production\
 
 ## Production API 现状
 
-`.env` 当前是 DeepSeek 直连：
+配置已拆到项目内：
+
+- `projects/eval_runner/.env`：Production / Qwen base / VL；
+- `projects/sft_data/.env`：教师 / MinerU；
+- 根目录不再有 `.env`。
+
+当前两边都是 DeepSeek 直连：
 
 ```
 PRODUCTION_API_BASE=https://api.deepseek.com
 PRODUCTION_MODEL=deepseek-chat
 ```
 
-已遇到 `402 insufficient_balance_error`。`.env.example` 里是生产包装接口：
+已遇到 `402 insufficient_balance_error`。要换生产包装接口，改项目内 `.env`：
 
 ```
 PRODUCTION_API_BASE=https:///api/compatible/v1
 PRODUCTION_MODEL=jiaorong-deepseek-v4-pro
 ```
 
-要重跑 306 的 A 层和 193 的测试参考，需要 c4ai 的 key 填进 `.env`；
+要重跑 306 的 A 层和 193 的测试参考，需要 c4ai 的 key 填进
+`projects/eval_runner/.env` 和 `projects/sft_data/.env`；
 没有 key 就只能走“Qwen base vs Our + 人工盲评”。
 
 ## 术语 SFT（独立）
@@ -122,8 +140,8 @@ PRODUCTION_MODEL=jiaorong-deepseek-v4-pro
 单独评，不混进审查的三类：
 
 ```bash
-/d/Compiler/anaconda3/envs/ZJXK/python.exe projects/term_data/build_terms.py --max-terms 100000
-/d/Compiler/anaconda3/envs/ZJXK/python.exe projects/term_data/build_sft.py
+python projects/term_data/build_terms.py --max-terms 100000
+python projects/term_data/build_sft.py
 cd projects/train
 python -m sft_train --config sft_train/config.term.example.json --stage prepare
 ```
@@ -139,6 +157,16 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
 
 - `projects/sft_data/sft_pipeline`：原 E 层流水线，已去掉对 `scripts.base_bench` 的 import；
   规则切分复制到 `sft_pipeline/rulebook.py`；`ROOT`/配置路径已按新目录修正。
+- `projects/sft_data/DATA_CONTRACT.md`：审查样本契约（checks/findings、六类样本、A/B/C/D/E、
+  拆分与质量闸门）。
+- `projects/sft_data/tools/build_rule_matrix.py`：生成 Skill × 任务 × 规则 × 位置 × 文体矩阵；
+  输出 `rule_matrix.json` / `.csv`。
+- `projects/sft_data/sft_pipeline/mineru.py` + `tools/mineru_vl.py`：MinerU `vlm-engine`
+  客户端和 CLI；PDF 解析只走它，不再用 PyMuPDF/LibreOffice。
+- `projects/sft_data/sft_pipeline/env.py`：读本项目 `.env`。
+- `projects/eval_runner/runner/client.py`：子进程 cwd 改到 `projects/eval_runner`，
+  让 reviewagent 读到本项目的 `.env`。
+- `projects/eval_runner/runner/agent_job.py`：PDF 不再转 docx，字符定位跳过，由 MinerU 负责解析。
 - `projects/sft_data/tools/split_prod_review.py`：划分已冻结；脚本把原文挪到
   `docs/{split}/`，并把 splits / `manifest.jsonl` 重写成纯原文，不再读写审查结果。
 - `projects/term_data`：术语去重和术语 SFT 构建脚本，未跑全量。
@@ -151,6 +179,12 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
 
 ### P0：数据
 
+0. **先定契约、生成规则矩阵**：
+   ```
+   cd projects/sft_data
+   python tools/build_rule_matrix.py --include-excluded --out rule_matrix.json --csv rule_matrix.csv --summary
+   ```
+   先读 `DATA_CONTRACT.md`；矩阵里的 `todo` 格子就是后面 A/B/C/D/E 要补的覆盖缺口。
 1. **拿 c4ai 的 key，重跑 Production**：
    - 在 306 份 train 原文上跑一遍，得到详细 findings，作为 A 层；
    - 在 193 份 test 原文上跑一遍，作为测试参考；其中 17 份没有历史生产报告。
@@ -159,7 +193,12 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
 3. **306 摘要表只做弱校验**：`ref` 里的 3,535 条摘要描述用来检查重跑结果是否覆盖，
    不当逐条标签。
 4. **术语数据**：先跑 `build_terms.py` / `build_sft.py`，看真实记录数、任务分布和 split。
-5. 新 MinerU 就绪后重新 OCR 1062 篇标准；旧缓存和旧 `.txt` 不再使用。
+5. 新 MinerU：先跑健康检查，再 OCR 1062 篇标准；旧缓存和旧 `.txt` 不再使用。
+   ```
+   cd projects/sft_data
+   python tools/mineru_vl.py --health
+   python tools/mineru_vl.py --batch data/inputs/standards --cache data/minerU
+   ```
 
 ### P1：评测模块
 
@@ -200,8 +239,9 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
 
 ### P2：配置
 
-17. 分开 API key：评测 Production / Qwen base / Our LoRA / SFT teacher 不要共用一个 key。
-18. 清理 `.env.example` 里已停用的 `BENCH_*`。
+17. 每个项目用自己的 `.env`：`eval_runner`（生产/Qwen/VL）、`sft_data`（教师/MinerU）、
+    `train` / `eval_compare` / `term_data`（无 API）；根目录不再放 `.env`。
+18. `.env.example` 也已拆到各项目；旧的 `BENCH_*` 不再使用。
 19. `plan/` 继续保持不动。
 
 ## 已知缺口
