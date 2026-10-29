@@ -17,7 +17,7 @@
 **非目标**：
 
 - 不训练完整 Agent；完整流程由 harness（覆盖度、交叉验证、VL、去重、汇总）负责；
-- 不把 `summary_items` 当标签；
+- 不把 `summary_items_train` 当标签；
 - 不把生产 raw findings 直接当答案；
 - 不让 193 test 进入任何训练层；
 - 不把术语数据混进审查数据。
@@ -51,7 +51,7 @@
   "rule_ids": ["05#3", "05#4"],
   "doc_meta": {
     "genre": "团体标准|国家标准|行业标准|地方标准|企业标准|编制说明",
-    "stage": "征求意见稿|送审稿|报批稿|发布稿",
+    "stage": "征求意见稿|送审稿|报批稿|审定稿|发布稿",
     "title": "",
     "outline": "",
     "layout": ""
@@ -189,7 +189,15 @@ SFT 的 `meta` 是 JSON 字符串，至少包含：
 
 ### A 层：生产轨迹
 
-从 `tasks` 的 `trajectory` 中抽：
+来源已整合到 `data/inputs/prod_review/tasks/`：
+
+- `index.jsonl`：doc_id → split / messages / trajectory / runs / results / traces；
+- `trajectory/`：主轨迹；`runs/`：run0/1/2；`results/`：job 最终 issues；`messages/`：最终摘要和版面信息；
+- 306 train + 227 extra 可用于训练；193 test 只写 accept；
+- `summaries_train/` 177 份有详细问题清单，可做 A 层/评测参考；129 份只有摘要，用 `tasks/` 补；
+- `summary_items_train.jsonl` 只是表里的问题行，表-only，只做弱校验。
+
+从 `trajectory` / `runs` / `results` 中抽：
 
 - final findings → `positive`；
 - review_finding 否掉的低置信度 → `rejected`；

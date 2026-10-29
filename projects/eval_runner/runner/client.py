@@ -67,6 +67,10 @@ def review_document(endpoint, doc, num_runs, store):
     env["MODEL_ENABLE_THINKING"] = ""
     env["FORWARD_TARGET_URL"] = ""
     env["PYTHONIOENCODING"] = "utf-8"
+    if endpoint.get("max_tokens"):
+        env["MODEL_MAX_TOKENS"] = str(endpoint["max_tokens"])
+    if endpoint.get("timeout"):
+        env["API_TIMEOUT_S"] = str(endpoint["timeout"])
     # 让 reviewagent 每步模型调用都打到终端，服务端不设这个变量
     env["TRACE_CONSOLE"] = "1"
     extra = endpoint.get("extra") or {}

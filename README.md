@@ -34,6 +34,9 @@ review-model/
         docs/
           train/       # 306 份训练原文
           test/        # 193 份测试原文（176 + 17，只保留原文）
+        tasks/         # 生产轨迹：index / messages / trajectory / runs / results / traces
+        summaries_train/       # 306 份 train 摘要（带问题表，弱参考）
+        summary_items_train.jsonl  # 3,535 条 train 摘要问题描述
         splits/        # train_306 / test_193，纯 source_text
         manifest.jsonl # 499 份原文索引，纯 source
       terminology/     # 术语库原始 CSV（897 MB）
@@ -55,11 +58,9 @@ review-model/
 
 ```
 D:\Code\ZJXK\ref\_from_review_model\data\prod_review_production\
-  summaries/             # 306 份摘要（带问题表）
-  no_detail/             # 176 份摘要（无问题表，只作测试参考）
+  no_detail/             # 176 份测试摘要（无问题表，只作测试参考）
   trace/                 # 490 份生产 trace（约 562 MB）
   local_reports/         # 15 份本地报告（含 6 份紧急报告）
-  summary_items.jsonl    # 3,535 条摘要问题描述
   任务清单.csv
   manifest.jsonl         # 旧的生产索引
 ```
@@ -74,6 +75,8 @@ D:\Code\ZJXK\ref\_from_review_model\data\prod_review_production\
 - `prod_review/docs/train/`：306 份训练原文；
 - `prod_review/docs/test/`：193 份测试原文（176 份有摘要 + 17 份没有生产报告，只保留原文）；
 - `prod_review/splits/`：train_306 / test_193，只有 `doc_id`、`standard_id`、`source_text`、`split`；
+- `prod_review/tasks/`：717 个 docs（306 train / 184 test / 227 extra）；
+  `index.jsonl` + `messages/` 713 + `trajectory/` 639 + `runs/` + `results/` 34 + `traces/` 234；
 - `prod_review/manifest.jsonl`：499 份原文索引，不含审查结果；
 - `standards/`：1062 篇 PDF；
 - `rule_sources/`、`terminology/`：规则和术语源文件。
@@ -84,16 +87,19 @@ D:\Code\ZJXK\ref\_from_review_model\data\prod_review_production\
   `ref\...\prod_review_production\`；17 份没有生产报告，本来就没有审查结果可带。
 - `docs` 已物理分成 `train/` 306、`test/` 193；`test_193.jsonl`、`train_306.jsonl`
   的 `source_text` 已分别指向 `docs/test/`、`docs/train/`。
-- 训练侧的 `summaries` / `trace` / `local_reports` / `summary_items` 也在 `ref`；
-  如果后续要把 306 的训练侧生产结果放回 `data/inputs` 作 A 层参考，可以再移回。
+- 训练侧的 `trace` / `local_reports` 在 `ref`；`summaries_train/`、`summary_items_train.jsonl`
+  已放回 `data/inputs`，`tasks/` 也已在 `data/inputs`。
 - 193 份 test 里，176 份不是“无问题文档”：抽样中 108 份摘要正文写了问题数
   （8、11、24 项等），只是摘要格式没有表格；作为测试输入仍是真实送审稿。
-- 306 份 train 的摘要问题表也已在 `ref`，只作为弱校验，不当详细标签。
+- 306 份 train 的 `summaries_train/` 里，**177 份有 `详细问题清单`**（所处章节/问题原文/
+  存在的问题/修改建议/置信度/复核说明），129 份只有摘要；detailed 可作 A 层/评测参考，
+  129 份用 `tasks/` 补；`summary_items_train.jsonl` 只是表里的问题行，表-only 弱校验。
 - 17 份没有生产报告的原文已并入 `docs/test/`；后续不再区分“有没有生产报告”。
 - `local_reports` 原 68 份，你删掉一部分后剩 15 份，其中 6 份是紧急报告；
   已全部移出输入目录。
 - 旧 MinerU 缓存已删，`data/minerU/` 为空；标准 PDF 没有残留 `.txt` 边车文件。
-- 3,535 条 `summary_items` 在 `ref`，只做弱校验。
+- 3,535 条 `summary_items_train` 是从摘要表抽的问题行，表-only，只做弱校验；
+  详细字段看 `summaries_train/` 的 177 份 md。
 
 ## 测试集怎么用
 
@@ -161,6 +167,8 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
   拆分与质量闸门）。
 - `projects/sft_data/tools/build_rule_matrix.py`：生成 Skill × 任务 × 规则 × 位置 × 文体矩阵；
   输出 `rule_matrix.json` / `.csv`。
+- `projects/sft_data/tools/extract_production_a.py`：从 `tasks` 抽 A 层
+  （reviewed high/medium → positive，low → rejected，可选 NA；193 test 只写 accept）。
 - `projects/sft_data/sft_pipeline/mineru.py` + `tools/mineru_vl.py`：MinerU `vlm-engine`
   客户端和 CLI；PDF 解析只走它，不再用 PyMuPDF/LibreOffice。
 - `projects/sft_data/sft_pipeline/env.py`：读本项目 `.env`。
@@ -190,8 +198,8 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
    - 在 193 份 test 原文上跑一遍，作为测试参考；其中 17 份没有历史生产报告。
 2. **保持 193 test 纯净**：`splits/test_193.jsonl` 只有原文；训练、变异、版本差分、
    任何 A/E/B/C 层都不得使用这 193 份；`ref` 里的摘要只在评测时当外部参考。
-3. **306 摘要表只做弱校验**：`ref` 里的 3,535 条摘要描述用来检查重跑结果是否覆盖，
-   不当逐条标签。
+3. **摘要表分层用**：`summaries_train/` 177 份有详细问题清单，可做 A 层/评测参考；
+   129 份只有摘要，用 `tasks/` 补；`summary_items_train.jsonl` 是表-only，只做弱校验。
 4. **术语数据**：先跑 `build_terms.py` / `build_sft.py`，看真实记录数、任务分布和 split。
 5. 新 MinerU：先跑健康检查，再 OCR 1062 篇标准；旧缓存和旧 `.txt` 不再使用。
    ```
@@ -218,7 +226,8 @@ python -m sft_train --config sft_train/config.term.example.json --stage prepare
 
 ### P1：审查 SFT 数据
 
-10. A 层：用 306 份的 Production 重跑详细 findings，按线上 per-Skill 请求构造样本。
+10. A 层：从 `data/inputs/prod_review/tasks` 抽 reviewed high/low、final、results；
+    `extract_production_a.py` 输出 `a_layer/{train,dev,accept}`；193 test 只写 accept。
 11. E 层：只补 A 层覆盖不到的 task code，用 Production API 作标注者。
 12. B/C 层：受控变异、版本差分；标签由构造/人工差分给出。
 13. 清洗、配额、按标准系列划分 train/dev/accept；**193 不进入任何一层**。
