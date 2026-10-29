@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .store import job_key
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 AGENT_JOB = Path(__file__).resolve().parent / "agent_job.py"
 
 

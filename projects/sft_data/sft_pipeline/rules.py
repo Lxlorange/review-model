@@ -19,7 +19,7 @@ from .catalog import (
 
 _ANY_CLAUSE = re.compile(r"(?<![.\d])((?:\d{1,2})(?:\.\d+)+|[CD](?:\.\d+)+)")
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load_skills_dir():
@@ -42,7 +42,7 @@ if str(_ROOT) not in sys.path:
 
 def load_rulebook(path):
     """读取已经从可搜索文字层抽出的第 8 章、第 9 章。"""
-    from scripts.base_bench.prompts import load_gb11
+    from .rulebook import load_gb11
 
     file_path = Path(path)
     if not file_path.exists():

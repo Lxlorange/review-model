@@ -20,7 +20,8 @@ from .stages import extract, ingest, refine, seed, slice as slice_stage, verify
 from .stages.traces import load_historical
 from .teacher import Teacher
 
-ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def main():
@@ -38,7 +39,10 @@ def main():
     )
     args = parser.parse_args()
     _load_env(ROOT / ".env")
-    config = json.loads((ROOT / args.config).read_text(encoding="utf-8"))
+    config_path = Path(args.config)
+    if not config_path.is_absolute():
+        config_path = PROJECT_ROOT / config_path
+    config = json.loads(config_path.read_text(encoding="utf-8"))
     if args.max_docs is not None:
         config["max_docs"] = args.max_docs
     if args.max_samples is not None:

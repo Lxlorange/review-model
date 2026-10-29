@@ -8,8 +8,8 @@ import sys
 import traceback
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "scripts" / "reviewagent" / "src"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC = PROJECT_ROOT / "reviewagent" / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 

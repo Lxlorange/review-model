@@ -3,16 +3,16 @@
     "standards": "data/inputs/standards",
     "uploads": "data/inputs/uploads",
     "tasks": "data/inputs/tasks",
-    "rules": "sft_pipeline/rules/gb11_full.md",
-    "skills": "sft_pipeline/skills",
+    "prod_review": "data/inputs/prod_review",
+    "manifest": "data/inputs/prod_review/manifest.jsonl",
+    "rules": "projects/sft_data/sft_pipeline/rules/gb11_full.md",
+    "skills": "projects/sft_data/sft_pipeline/skills",
     "ocr_cache": "data/minerU",
-    "output": "data/runs/sft_pilot",
-    "bench_output": "data/runs/bench",
-    "gold_reports": "data/inputs/review_data/prod_生产 5001/报告"
+    "output": "data/runs/sft"
   },
-  "max_docs": 5,
+  "max_docs": 0,
   "max_drafts": 0,
-  "batch_docs": 5,
+  "batch_docs": 20,
   "save_debug": false,
   "quota": {
     "max_family_share": 0.5,
@@ -27,10 +27,10 @@
     "enabled": true,
     "llm_scope": "all",
     "skip_historical": true,
-    "max_samples": 500
+    "max_samples": 100
   },
   "ocr": {
-    "base_url": "http://10.100.100.99:8000",
+    "base_url": "http://220.154.140.153:8001",
     "timeout_s": 7200
   }
 }

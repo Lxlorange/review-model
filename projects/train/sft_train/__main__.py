@@ -13,7 +13,8 @@ from .factory import launch_command, write_dataset_info, write_deepspeed, write_
 from .freeze import inspect, manifest, problems
 from .select import choose, load_table
 
-ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def main():
@@ -22,7 +23,10 @@ def main():
     parser.add_argument("--stage", required=True, choices=("prepare", "select"))
     parser.add_argument("--eval", default="")
     args = parser.parse_args()
-    config = json.loads((ROOT / args.config).read_text(encoding="utf-8"))
+    config_path = Path(args.config)
+    if not config_path.is_absolute():
+        config_path = PROJECT_ROOT / config_path
+    config = json.loads(config_path.read_text(encoding="utf-8"))
     if args.stage == "prepare":
         _prepare(config)
     else:

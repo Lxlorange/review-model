@@ -1,3 +1,0 @@
-{
-  "note": "不要在这里填 key。打开仓库根目录的 .env，填写 API key 后执行 python scripts/base_bench/run.py"
-}
