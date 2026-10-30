@@ -59,6 +59,83 @@ def _f1(precision, recall):
     return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
 
 
+STD_RE = re.compile(
+    r"(?:GB/T|GB|JT/T|JTS/T|JTG/T|JTG|JTS|T/CIN|ISO/IEC|ISO|IEC)\s*\d+(?:[.\-—]\d+)*(?:[-—]\d{4})?",
+    re.I,
+)
+
+
+def _std_base(s):
+    s = re.sub(r"\s+", "", s or "").upper().replace("—", "-")
+    return re.sub(r"-\d{4}$", "", s)
+
+
+def _std_full(s):
+    return re.sub(r"\s+", "", s or "").upper().replace("—", "-")
+
+
+def _clauses(text):
+    clean = STD_RE.sub(" ", text or "")
+    return re.findall(r"(?<!\d)(\d{1,2}(?:\.\d{1,2}){1,3})(?!\d)", clean)
+
+
+def _keys(f):
+    """把 finding 归一到规则/实体键，跨措辞匹配。"""
+    text = " ".join(str(f.get(k) or "") for k in ("title", "chapter", "quote", "problem", "suggestion"))
+    stds = list(dict.fromkeys(_std_base(s) for s in STD_RE.findall(text)))
+    keys = set()
+
+    if len(stds) >= 2 and any(w in text for w in ("排在", "排序", "顺序", "之前", "之后", "升序", "降序")):
+        for i in range(len(stds)):
+            for j in range(i + 1, len(stds)):
+                a, b = sorted((stds[i], stds[j]))
+                keys.add(f"order:{a}|{b}")
+
+    if any(w in text for w in ("未列", "未列入", "未在清单", "没有列出", "缺")):
+        for s in stds:
+            keys.add(f"ref_missing:{s}")
+    if any(w in text for w in ("未被引用", "未引用", "无引用", "正文未")):
+        for s in stds:
+            keys.add(f"ref_unused:{s}")
+    if any(w in text for w in ("注日期", "未注日期", "年份", "年代号", "标注年份")):
+        for s in stds:
+            keys.add(f"ref_date:{s}")
+
+    if re.search(r"\d+\s*[wW]\b|瓦特|瓦\b", text):
+        keys.add("unit:W")
+    if re.search(r"\d+\s*(?:公里|km)\b|千米", text, re.I):
+        keys.add("unit:km")
+    if re.search(r"\d+\s*(?:小时|h)\b", text, re.I):
+        keys.add("unit:h")
+    if re.search(r"\d+\s*(?:毫米|mm)\b", text, re.I):
+        keys.add("unit:mm")
+
+    if any(w in text for w in ("能愿动词", "条款类型", "混用")) or re.search(r"需.*应|应.*宜.*可", text):
+        for c in _clauses(text):
+            keys.add(f"modal:{c}")
+    if "列项" in text and any(w in text for w in ("标点", "句号", "冒号", "分号", "引导语")):
+        for c in _clauses(text):
+            keys.add(f"list_punct:{c}")
+
+    if "封面" in text and "专利" in text:
+        keys.add("cover:patent")
+    if "前言" in text and ("提出" in text or "归口" in text):
+        keys.add("foreword:proposal")
+    if "B/S" in text or ("缩略语" in text and "斜杠" in text):
+        keys.add("abbr:B/S")
+    return keys
+
+
+def _key_score(a, b):
+    left, right = _keys(a), _keys(b)
+    if not left or not right:
+        return 0.0
+    inter = left & right
+    if not inter:
+        return 0.0
+    return 1.0 if len(inter) / min(len(left), len(right)) >= 0.5 else 0.7
+
+
 CONFIDENCE_RANK = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
 
 
@@ -143,25 +220,29 @@ def load_split(path, limit=0, only_doc=""):
     return rows
 
 
-def _score(prod, model, threshold):
-    pq, mq = _norm(prod.get("quote")), _norm(model.get("quote"))
-    if pq and mq and (pq in mq or mq in pq):
-        return 1.0
+def _score(prod, model, threshold, mode="hybrid"):
     score = 0.0
-    if pq and mq:
-        score = max(score, _similar(pq, mq))
-    score = max(score, _similar(prod.get("problem"), model.get("problem")))
-    pc, mc = _norm(prod.get("chapter")), _norm(model.get("chapter"))
-    if pc and pc == mc and _similar(prod.get("problem"), model.get("problem")) >= 0.4:
-        score = max(score, 0.85)
+    if mode in ("hybrid", "key"):
+        score = max(score, _key_score(prod, model))
+
+    if mode in ("hybrid", "text"):
+        pq, mq = _norm(prod.get("quote")), _norm(model.get("quote"))
+        if pq and mq and (pq in mq or mq in pq):
+            score = max(score, 1.0)
+        if pq and mq:
+            score = max(score, _similar(pq, mq))
+        score = max(score, _similar(prod.get("problem"), model.get("problem")))
+        pc, mc = _norm(prod.get("chapter")), _norm(model.get("chapter"))
+        if pc and pc == mc and _similar(prod.get("problem"), model.get("problem")) >= 0.4:
+            score = max(score, 0.85)
     return score if score >= threshold else 0.0
 
 
-def match_findings(prod, model, threshold):
+def match_findings(prod, model, threshold, mode="hybrid"):
     pairs = []
     for i, left in enumerate(prod):
         for j, right in enumerate(model):
-            score = _score(left, right, threshold)
+            score = _score(left, right, threshold, mode)
             if score:
                 pairs.append((score, i, j))
     pairs.sort(reverse=True)
@@ -188,7 +269,8 @@ def _safe_div(a, b):
     return a / b if b else 0.0
 
 
-def evaluate(rows, production_dir, summary_items, docs_dir, model_dir, threshold, min_confidence="all"):
+def evaluate(rows, production_dir, summary_items, docs_dir, model_dir, threshold,
+             min_confidence="all", match_mode="hybrid"):
     per_doc = []
     by_skill = Counter()
     by_skill_matched = Counter()
@@ -206,7 +288,7 @@ def evaluate(rows, production_dir, summary_items, docs_dir, model_dir, threshold
             ]
         doc_path = Path(docs_dir) / f"{doc_id}.txt"
         doc_text = doc_path.read_text(encoding="utf-8", errors="replace") if doc_path.is_file() else ""
-        matched = match_findings(prod, findings, threshold)
+        matched = match_findings(prod, findings, threshold, match_mode)
         precision = _safe_div(len(matched), len(findings))
         recall = _safe_div(len(matched), len(prod))
         grounding = _safe_div(sum(1 for item in findings if _quote_in_doc(item.get("quote"), doc_text)), len(findings))
@@ -337,6 +419,8 @@ def main():
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     parser.add_argument("--min-confidence", choices=("all", "low", "medium", "high"), default="all",
                         help="只统计不低于该置信度的模型 findings；旧 production 已过滤 low")
+    parser.add_argument("--match-mode", choices=("hybrid", "key", "text"), default="hybrid",
+                        help="hybrid=规则键优先、文本兜底；key=只按规则键；text=旧文本匹配")
     parser.add_argument("--expected", default="", help="目标 JSON；留空用内置 target")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--doc", default="")
@@ -354,7 +438,7 @@ def main():
             print(row["doc_id"])
         return
     report = evaluate(rows, args.production, summary_items, args.docs, args.model_dir,
-                      args.threshold, args.min_confidence)
+                      args.threshold, args.min_confidence, args.match_mode)
     expected = expected_scores(report["overall"], target)
     if args.stats:
         print(json.dumps({"metrics": report["overall"], "expected": expected}, ensure_ascii=False, indent=2))
