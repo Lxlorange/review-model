@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""按候选模型拉起生产审查进程。每个进程只看到自己的文本模型，视觉模型来自 .env。"""
+"""按候选模型拉起生产审查进程。"""
 
 import json
 import os
@@ -14,7 +14,6 @@ from pathlib import Path
 from .store import job_key
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ROOT = PROJECT_ROOT.parents[1]
 AGENT_JOB = Path(__file__).resolve().parent / "agent_job.py"
 
 
@@ -31,7 +30,6 @@ def _siblings(doc):
 
 
 def _promote(src, dst):
-    """把 agent 写在 _work 里的报告 / trace 挪到模型目录下。源不存在就返回空。"""
     if not src or not Path(src).is_file():
         return ""
     shutil.move(src, dst)
@@ -39,7 +37,6 @@ def _promote(src, dst):
 
 
 def review_document(endpoint, doc, num_runs, store):
-    """一篇文档、一个文本模型，走完整的生产审查。"""
     started = time.perf_counter()
     model_id = endpoint["id"]
     data_dir = store.work_dir(model_id, doc.doc_id)
@@ -59,6 +56,7 @@ def review_document(endpoint, doc, num_runs, store):
         "result_path": str(result_path),
     }
     spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+
     env = os.environ.copy()
     env["MODEL_NAME"] = endpoint["model"]
     env["API_BASE_URL"] = endpoint["base_url"]
@@ -67,22 +65,16 @@ def review_document(endpoint, doc, num_runs, store):
     env["MODEL_ENABLE_THINKING"] = ""
     env["FORWARD_TARGET_URL"] = ""
     env["PYTHONIOENCODING"] = "utf-8"
-    if endpoint.get("max_tokens"):
-        env["MODEL_MAX_TOKENS"] = str(endpoint["max_tokens"])
-    if endpoint.get("context_tokens"):
-        env["MODEL_CONTEXT_TOKENS"] = str(endpoint["context_tokens"])
-    if endpoint.get("reserve_tokens"):
-        env["MODEL_OUTPUT_RESERVE"] = str(endpoint["reserve_tokens"])
-    if endpoint.get("timeout"):
-        env["API_TIMEOUT_S"] = str(endpoint["timeout"])
-    # 让 reviewagent 每步模型调用都打到终端，服务端不设这个变量
+    env["MODEL_MAX_TOKENS"] = str(endpoint["max_tokens"])
+    env["MODEL_CONTEXT_TOKENS"] = str(endpoint["context_tokens"])
+    env["MODEL_OUTPUT_RESERVE"] = str(endpoint["reserve_tokens"])
+    env["API_TIMEOUT_S"] = str(endpoint["timeout"])
     env["TRACE_CONSOLE"] = "1"
-    extra = endpoint.get("extra") or {}
-    env["MODEL_EXTRA_BODY"] = json.dumps(extra, ensure_ascii=False) if extra else ""
-    print(f"开始 {endpoint['id']}  {doc.doc_id}", flush=True)
+    env["MODEL_EXTRA_BODY"] = json.dumps(endpoint["extra"], ensure_ascii=False) if endpoint["extra"] else ""
+
+    print(f"开始 {model_id}  {doc.doc_id}", flush=True)
     with log_path.open("w", encoding="utf-8", buffering=1) as log:
         proc = subprocess.Popen(
-            # -u：子进程不缓冲，模型每一步才能实时看到
             [sys.executable, "-u", str(AGENT_JOB), str(spec_path)],
             cwd=str(PROJECT_ROOT),
             env=env,
@@ -92,29 +84,27 @@ def review_document(endpoint, doc, num_runs, store):
             encoding="utf-8",
             bufsize=1,
         )
-        # 子进程每吐一行，同时写 run.log 和当前终端
         for line in proc.stdout:
             log.write(line)
             print(line, end="", flush=True)
         proc.wait()
-    if result_path.is_file():
-        try:
-            payload = json.loads(result_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            payload = {"status": "failed", "error": "结果不是合法 JSON", "findings": []}
-    else:
+
+    try:
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         payload = {"status": "failed", "error": f"进程退出码 {proc.returncode}，没有写出结果", "findings": []}
+    except json.JSONDecodeError:
+        payload = {"status": "failed", "error": "结果不是合法 JSON", "findings": []}
     if proc.returncode != 0 and not payload.get("error"):
         payload["error"] = f"进程退出码 {proc.returncode}，详见 {data_dir}/run.log"
+
     findings = payload.get("findings") or []
     usage = payload.get("usage") or {}
-    print(
-        f"结束 {endpoint['id']}  {doc.doc_id}  {payload.get('status')}  发现 {len(findings)} 条",
-        flush=True,
-    )
+    print(f"结束 {model_id}  {doc.doc_id}  {payload.get('status')}  发现 {len(findings)} 条", flush=True)
     return {
         "doc_id": doc.doc_id,
         "model_id": model_id,
+        "status": payload.get("status") or "",
         "findings": findings if isinstance(findings, list) else [],
         "skills_requested": payload.get("skills_requested") or [],
         "tools": payload.get("tools") or [],
@@ -135,10 +125,6 @@ def review_document(endpoint, doc, num_runs, store):
 
 
 def run_all(endpoints, documents, num_runs, store, workers, skip=None):
-    """文档 × 模型 并发。skip 里是已经成功的 (模型, 文档)。
-
-    每个组合一完成就落盘 job.json，中断后 --resume 能直接跳过。
-    """
     skip = skip or set()
     jobs = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""跑一遍 scripts/reviewagent 里的生产审查。由 run.py 配好环境后再启动。"""
+"""执行一次生产审查，写出 result.json。"""
 
 import json
 import re
@@ -51,10 +51,7 @@ def _scan(data_dir, job_id):
     skills = set()
     leak = [False]
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "vl_tokens": 0}
-    tasks = Path(data_dir) / "tasks"
-    if not tasks.is_dir():
-        return tools, sorted(skills), leak[0], usage
-    for path in tasks.glob(f"{job_id}*"):
+    for path in (Path(data_dir) / "tasks").glob(f"{job_id}*"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -84,7 +81,6 @@ def main():
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "vl_tokens": 0},
         "location_note": "",
         "report_path": "",
-        # 逐次模型调用的 trace，由 reviewagent 的 core/trace.py 写入（DATA_DIR/traces）。
         "trace_path": str(Path(spec["data_dir"]) / "traces" / f"{spec['job_id']}.jsonl"),
     }
     try:

@@ -1,14 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一次运行的落盘布局。
-
-    <stamp>/
-      metrics.json                     所有指标和结论
-      report.html                      汇总页
-      <模型>/<文档>.md                  审查报告
-      <模型>/<文档>.trace.jsonl         逐次模型调用
-      <模型>/<文档>.job.json            findings、耗时、token、错误
-      _work/<模型>/<文档>/              reviewagent 自己的中间产物
-"""
+"""一次运行的文件布局：<stamp>/<模型>/<文档>.md + .job.json + .trace.jsonl，中间产物在 _work/。"""
 
 import json
 from datetime import datetime
@@ -16,7 +7,6 @@ from pathlib import Path
 
 
 def job_key(model_id, doc_id):
-    """一次完整审查的 (模型, 文档) 主键。续跑和落盘都用它。"""
     return (model_id, doc_id)
 
 
@@ -33,7 +23,6 @@ class RunStore:
         return path
 
     def work_dir(self, model_id, doc_id):
-        """交给 reviewagent 当 DATA_DIR 的工作目录。"""
         return self.work / model_id / doc_id
 
     def job_path(self, model_id, doc_id):
@@ -46,7 +35,6 @@ class RunStore:
         return self.model_dir(model_id) / f"{doc_id}.trace.jsonl"
 
     def load_jobs(self):
-        """续跑时把已落盘的审查结果读回来，用于跳过已完成项并重算指标。"""
         jobs = []
         for path in self.root.glob("*/*.job.json"):
             jobs.append(json.loads(path.read_text(encoding="utf-8")))

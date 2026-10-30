@@ -35,6 +35,7 @@ from core.tools import (
     ALL_TOOLS,
     TOOL_HANDLERS,
     BASE_TOOLS,
+    REPORTS_DIR,
     load_skill,
 )
 from core.database import external_task_save_db
@@ -207,25 +208,21 @@ The system supports multiple API keys with automatic failover:
 - **report_save** - Save reports (pass `findings=[...]` parameter for structured findings, enables machine cross-validation)
 - **session_save** - Save session records (legacy, prefer session_create + session_update)
 
-## Important: How to Parse Documents
+## Important: How Documents Reach the Reviewers
 
-The project has a docx parser at src/infrastructure/docx_parser.py.
-
-To parse a .docx file, you can:
-1. Use read_file to read the document directly (the server already extracts text via docx_parser)
-2. Read the docx file directly (as zip) and parse XML yourself
-
-Example using the parser:
-```python
-from src.infrastructure.docx_parser import read_docx
-content = read_docx("input/filename.docx")
-```
+The server already extracts the uploaded document to text and gives you its path.
+Do **not** read the full text into your own context. Call `document_get_info(doc_path)`
+for metadata, then pass `doc_path` to `run_subagents_parallel`; the code reads the
+file and gives each subagent its own copy. If you need a short excerpt, read only
+that excerpt with `read_file`.
 
 ## Standard Review Workflow (HARD CONSTRAINT)
 
 ### Phase 1: Preparation
-1. Read the document to understand its structure
-2. Load all relevant skills to guide the review
+1. Call `document_get_info(doc_path)` to check size — do NOT `read_file` the full document.
+   The document text is handed to subagents by code (`run_subagents_parallel(doc_path=...)`),
+   and the main agent's context must stay small; reading a 10 万字符的标准会直接顶爆 64k 上下文。
+2. Load the skills you need (or let `run_subagents_parallel` load them per subagent)
 
 ### Phase 2: Review (Business Requirement: Full Coverage)
 
@@ -283,6 +280,11 @@ run_subagents_parallel(
 - `supplement_review` (targeted gap filling AFTER coverage check)
 - Cross-validation or quality verification AFTER initial parallel review
 - Re-reviewing specific findings AFTER the main review is complete
+
+**读取问题清单必须用 `read_findings(findings_path=...)`：**
+`run_subagents_parallel` 只返回各维度计数和 `findings_path`，完整清单不在工具返回值里。
+写报告前调用一次 `read_findings()` 读取合并清单；不要用 `read_file` 读 findings JSON，
+更不要派子代理或写 python 脚本去读文件——那会浪费轮次并把上下文顶爆。
 
 ### Phase 3: Coverage Check (MANDATORY — Iterate Until Full Coverage)
 
@@ -355,9 +357,10 @@ This tool automatically checks for contradictions across these dependency groups
 5. If any findings relate to "missing clause numbers" or "hanging paragraphs", use `verify_findings_with_layout` to cross-validate against PyMuPDF layout data
 
 ### Phase 5: Finalize
-1. Generate final report
-2. Extract structured findings — Call `extract_findings_from_report(report_path=<report file written by write_file>)`
+1. 先用 `read_findings()` 读取完整问题清单，合并去重、按章节排序
+2. Generate final report（按模板）
 3. Save the report via `report_save(filename, report_path=<report file>, findings_path=<findings file>)`
+   - `findings_path` 直接传 `run_subagents_parallel` 返回的路径，不需要先调用 `extract_findings_from_report`
 4. Update session via `session_update`
 
 ## Large Document Workflow (For documents > 50 pages)
@@ -451,7 +454,7 @@ created_at: {ISO时间戳}
 
 ## 总体结论
 
-{一句话结论}
+{一句话结论；不要写问题数量、分布表或概览表，详细清单和数量由系统生成}
 
 ---
 
@@ -488,7 +491,10 @@ reports/{name}_审查报告_20260510_142948_6b15.md ← 审查报告
 ## Important Rules
 
 1. Documents are in the ./input/ directory. Use paths like "input/文件名.docx"
-2. **ALWAYS call session_create FIRST** to get a unified session_id
+2. **NEVER `read_file` the whole document.** Use `document_get_info` for size and pass
+   `doc_path` to `run_subagents_parallel`; the code gives the text to subagents.
+   Only read a small excerpt when you truly need it.
+3. **ALWAYS call session_create FIRST** to get a unified session_id
 3. **ALWAYS call document_get_info FIRST** to check document size
    - If estimated_pages > 50 → USE CHUNKING STRATEGY (will timeout otherwise)
    - If estimated_pages <= 20 → Use standard review workflow
@@ -554,6 +560,108 @@ def _prune_findings_from_messages(messages: list):
                 msg["content"] = content[:200] + "\n\n... [Pruned by history_pruner after cross_validate]"
 
 
+def _messages_chars(messages: list) -> int:
+    """粗略估算 messages 的字符数（含 assistant 的 tool_call 参数）。"""
+    total = 0
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        for tc in msg.get("tool_calls") or []:
+            total += len(str((tc.get("function") or {}).get("arguments") or ""))
+    return total
+
+
+def _prune_at_chars() -> int:
+    """触发历史裁剪的字符阈值。
+
+    默认按模型上下文算：1 字符≈1 token 的保守估计，留一半给输出和系统提示。
+    小文档远达不到阈值，不会触发；长文档多轮工具调用时才会裁旧结果。
+    """
+    explicit = os.environ.get("AGENT_PRUNE_AT_CHARS", "").strip()
+    if explicit:
+        try:
+            return max(0, int(explicit))
+        except ValueError:
+            pass
+    try:
+        context = int(os.environ.get("MODEL_CONTEXT_TOKENS", "65536"))
+    except ValueError:
+        context = 65536
+    return max(20000, int(context * 0.55))
+
+
+def _prune_stale_tool_results(messages: list, keep_recent: int = 3) -> None:
+    """把较早的大块工具结果裁成开头一小段，避免每轮重发顶爆上下文。
+
+    最近 keep_recent 条大结果保留；read_findings 和 report_save 的结果全部保留，
+    否则模型写完报告前拿不回问题清单。
+    """
+    call_names = {}
+    for msg in messages:
+        for tc in msg.get("tool_calls") or []:
+            call_names[tc.get("id")] = (tc.get("function") or {}).get("name")
+
+    long_idxs = [
+        i for i, msg in enumerate(messages)
+        if msg.get("role") == "tool"
+        and len(str(msg.get("content") or "")) > 2400
+    ]
+    read_idxs = [
+        i for i in long_idxs
+        if call_names.get(messages[i].get("tool_call_id")) == "read_findings"
+    ]
+    # 只保留最新一份问题清单；旧的清单结果每轮重发会直接把上下文顶爆。
+    protected = {
+        i for i in long_idxs
+        if call_names.get(messages[i].get("tool_call_id")) == "report_save"
+    }
+    if read_idxs:
+        protected.add(read_idxs[-1])
+    stale_read = set(read_idxs[:-1])
+    pruned = long_idxs if not keep_recent else long_idxs[:-keep_recent]
+    pruned = (set(pruned) | stale_read) - protected
+    for i in pruned:
+        content = str(messages[i]["content"])
+        messages[i]["content"] = (
+            content[:1200]
+            + f"\n\n…[上下文超限，此处已裁剪（原长 {len(content)} 字符）。"
+              "需要完整内容时重新调用对应工具，问题清单请用 read_findings。]"
+        )
+    if pruned:
+        logger.info("上下文裁剪：裁掉 %s 条较早的大块工具结果", len(pruned))
+
+
+_BULKY_TOOL_ARGS = {
+    "write_file", "document_merge_findings", "review_finding",
+    "supplement_review", "report_save", "run_subagents_parallel",
+}
+
+
+def _prune_stale_tool_args(messages: list, keep_recent: int = 2) -> None:
+    """旧的大块工具参数只留占位；文件已落盘，模型不需要再重发正文。"""
+    calls = []
+    for msg in messages:
+        if msg.get("role") != "assistant":
+            continue
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            if fn.get("name") in _BULKY_TOOL_ARGS and len(str(fn.get("arguments") or "")) > 1200:
+                calls.append(fn)
+    for fn in (calls[:-keep_recent] if keep_recent else calls):
+        fn["arguments"] = '{"pruned": true}'
+
+
+def _has_report_saved(messages: list) -> bool:
+    """报告是否已经通过 report_save 落盘。"""
+    for msg in messages:
+        if msg.get("role") != "tool":
+            continue
+        if "Report saved:" in str(msg.get("content") or ""):
+            return True
+    return False
+
+
 def _heartbeat(job_id: str = None):
     if job_id:
         try:
@@ -617,10 +725,21 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
     # 见过 91 字节的文档烧掉 108 次调用。到上限就撤掉工具，逼它直接给结论。
     MAX_TOOL_CALLS = int(os.environ.get("MAX_AGENT_TOOL_CALLS", "80"))
     tool_calls_used = 0
+    # 模型返回空正文（思考占满输出额度、或输出被截断）时重试；
+    # 以及模型想直接结束、但还没调用 report_save 时的收尾提醒。
+    empty_retries = 0
+    finalize_nudges = 0
+    MAX_EMPTY_RETRIES = int(os.environ.get("MAX_EMPTY_RETRIES", "3"))
+    MAX_FINALIZE_NUDGES = int(os.environ.get("MAX_FINALIZE_NUDGES", "3"))
 
     while True:
         try:
             _do_heartbeat()
+
+            prune_at = _prune_at_chars()
+            if prune_at and _messages_chars(messages) > prune_at:
+                _prune_stale_tool_args(messages)
+                _prune_stale_tool_results(messages)
 
             if active_tools is not None and tool_calls_used >= MAX_TOOL_CALLS:
                 active_tools = None
@@ -632,12 +751,21 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
                     ),
                 })
 
+            tools_for_call = active_tools
+            if finalize_nudges and active_tools:
+                # 收尾阶段只保留读清单和保存报告，避免模型继续派发子代理空转。
+                allowed = {"read_findings", "report_save"}
+                tools_for_call = [
+                    t for t in active_tools
+                    if (t.get("function") or {}).get("name") in allowed
+                ]
+
             _stop_hb = _start_api_heartbeat()
             try:
                 response = _client.chat.completions.create(
                     model=MODEL,
                     messages=messages,
-                    tools=active_tools,
+                    tools=tools_for_call,
                     temperature=0,
                     seed=seed,
                 )
@@ -692,13 +820,68 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
                     pass  # OTel 记录失败不影响审查
 
             if choice.finish_reason != "tool_calls":
+                content = (msg.content or "").strip()
+
+                # 空正文：Qwen 等模型在输出额度被思考耗尽时 finish_reason=length，
+                # content 和 reasoning_content 都可能是空。不能当成“审查完成”静默返回。
+                if not content:
+                    empty_retries += 1
+                    if verbose:
+                        print(
+                            f"\033[33m[Harness] 模型返回空正文 "
+                            f"(finish_reason={choice.finish_reason}, "
+                            f"{empty_retries}/{MAX_EMPTY_RETRIES})\033[0m"
+                        )
+                    if empty_retries > MAX_EMPTY_RETRIES:
+                        raise RuntimeError(
+                            "模型连续多次返回空正文"
+                            f"（finish_reason={choice.finish_reason}）。"
+                            "通常是对长结构化输出思考过久、耗尽输出额度；"
+                            "请确认模型是否开启了思考模式（可尝试关闭），"
+                            "或调整 MODEL_MAX_TOKENS / SUBAGENT_MAX_TOKENS。"
+                        )
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "上一次模型调用没有返回任何正文"
+                            f"（finish_reason={choice.finish_reason}）。"
+                            "请直接执行下一步：需要工具就调用工具，需要结论就用简洁中文给出结论；"
+                            "不要在思考里反复推演，也不要在正文里复述已完成的步骤。"
+                        ),
+                    })
+                    continue
+
+                empty_retries = 0
                 assistant_msg = {"role": "assistant", "content": msg.content}
                 if getattr(msg, "reasoning_content", None):
                     assistant_msg["reasoning_content"] = msg.reasoning_content
                 if trajectory:
                     trajectory.record_assistant(assistant_msg, model=resp_model, usage=resp_usage)
                 messages.append(assistant_msg)
-                return
+
+                # 没有调用 report_save 就想结束：提醒一次，别把最终回复当报告。
+                if _has_report_saved(messages) or active_tools is None:
+                    return
+                finalize_nudges += 1
+                if finalize_nudges > MAX_FINALIZE_NUDGES:
+                    if verbose:
+                        print("\033[33m[Harness] 多次提醒后仍未调用 report_save，按当前正文返回\033[0m")
+                    return
+                if verbose:
+                    print(
+                        f"\033[33m[Harness] 报告尚未保存，提醒调用 report_save "
+                        f"({finalize_nudges}/{MAX_FINALIZE_NUDGES})\033[0m"
+                    )
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "审查尚未完成：你还没有调用 report_save 保存完整报告。"
+                        "请立即调用 report_save 提交完整正文（如果问题清单还没读，先调用 read_findings）。"
+                        "报告保存成功后会返回 “Report saved: ...”，那时再用一句话确认即可。"
+                        "不要输出计划，也不要重复派发已经完成的子代理。"
+                    ),
+                })
+                continue
             
             assistant_msg = {
                 "role": "assistant", 
@@ -948,9 +1131,8 @@ def _save_emergency_results(messages: list, error: Exception) -> Optional[str]:
     if not document_name:
         document_name = "unknown_document"
     
-    project_root = Path(__file__).resolve().parent.parent.parent
-    reports_dir = project_root / "reports"
-    reports_dir.mkdir(exist_ok=True)
+    reports_dir = REPORTS_DIR
+    reports_dir.mkdir(parents=True, exist_ok=True)
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_filename = f"{document_name}_紧急报告_{timestamp}.md"

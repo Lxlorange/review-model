@@ -85,6 +85,7 @@ projects/eval_runner/reviewagent/sessions/
 projects/eval_runner/reviewagent/reports/
 projects/eval_runner/reviewagent/tasks/
 projects/eval_runner/reviewagent/uploads/
+projects/eval_runner/reviewagent/input/
 
 # 逐次模型调用的 trace（DATA_DIR/traces/*.jsonl），单文件可能几十 MB
 *.jsonl

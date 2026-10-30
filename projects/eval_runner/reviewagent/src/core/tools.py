@@ -66,12 +66,38 @@ except ImportError:
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-TASKS_DIR = PROJECT_ROOT / "tasks"
-REPORTS_DIR = PROJECT_ROOT / "reports"
-SESSIONS_DIR = PROJECT_ROOT / "sessions"
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/var/data/reviewagent"))
+TASKS_DIR = DATA_DIR / "tasks"
+REPORTS_DIR = DATA_DIR / "reports"
+SESSIONS_DIR = DATA_DIR / "sessions"
+# 子代理原始结果与合并后的 findings。固定 UTF-8，放在 DATA_DIR 下，
+# 不写系统临时目录：Windows 上 NamedTemporaryFile 默认 GBK，主代理用 UTF-8 读会失败。
+FINDINGS_DIR = DATA_DIR / "findings"
+# 模型用 write_file 写的报告草稿，默认落在 DATA_DIR/drafts，不污染代码目录。
+DRAFTS_DIR = DATA_DIR / "drafts"
 
-for d in [TASKS_DIR, REPORTS_DIR, SESSIONS_DIR]:
-    d.mkdir(exist_ok=True)
+for d in [TASKS_DIR, REPORTS_DIR, SESSIONS_DIR, FINDINGS_DIR, DRAFTS_DIR]:
+    d.mkdir(parents=True, exist_ok=True)
+
+# 子代理单次输出上限。给小了会只输出思考、正文为空；给大了整轮事故的代价高。
+SUBAGENT_MAX_TOKENS = int(os.environ.get("SUBAGENT_MAX_TOKENS", "16384"))
+# 空正文重试时关闭思考的请求体；不支持的端点会忽略或报错，错误被吞掉。
+try:
+    _THINKING_OFF_BODY = json.loads(os.environ.get(
+        "SUBAGENT_THINKING_OFF_BODY",
+        '{"chat_template_kwargs": {"enable_thinking": false}}',
+    ))
+except json.JSONDecodeError:
+    _THINKING_OFF_BODY = {}
+# 单个子代理一次送审的原文上限（字符）。64k 上下文下，规则 + 原文 + 输出要一起算；
+# 超过时按段落切块分别审查，避免 400 上下文超限（train 集最长约 15.5 万字符）。
+SUBAGENT_DOC_CHARS = int(os.environ.get("SUBAGENT_DOC_CHARS", "32000"))
+# 主代理读取子代理清单时的返回上限（字符）。64k 上下文、约 1.9 万字符系统提示下，
+# 2 万字符的清单已占去 1/3；再多会挤掉最终报告的输出额度。超出时按 dimension 补读。
+FINDINGS_READ_MAX_CHARS = int(os.environ.get("FINDINGS_READ_MAX_CHARS", "20000"))
+# 本进程最近一次 run_subagents_parallel 的合并清单，供 read_findings 默认读取。
+_LAST_FINDINGS_PATH = {"json": "", "dir": ""}
+
 
 
 def read_file(path: str) -> str:
@@ -86,8 +112,10 @@ def read_file(path: str) -> str:
     """
     p = Path(path)
     if not p.is_absolute():
-        p = PROJECT_ROOT / p
-    
+        # 相对路径先看 drafts（write_file 默认目录），再看项目根（skills 等）。
+        draft = DRAFTS_DIR / p
+        p = draft if draft.exists() else (PROJECT_ROOT / p)
+
     if not p.exists():
         return f"Error: File not found: {path}"
     
@@ -107,7 +135,14 @@ def read_file(path: str) -> str:
             except ImportError:
                 return "Error: pdfplumber not installed"
         
-        content = p.read_text(encoding="utf-8")
+        for enc in ("utf-8", "utf-8-sig", "gb18030", "latin-1"):
+            try:
+                content = p.read_text(encoding=enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            return f"Error reading file: 无法识别编码 {path}"
         return content[:100000] if content else "(empty file)"
     except Exception as e:
         return f"Error reading file: {e}"
@@ -130,15 +165,16 @@ def write_file(path: str, content: str, overwrite: bool = True) -> str:
     """
     p = Path(path)
     if not p.is_absolute():
-        p = PROJECT_ROOT / p
-    
+        # 草稿写到 DATA_DIR/drafts，避免把运行产物落到代码目录。
+        p = DRAFTS_DIR / p
+
     if p.exists() and not overwrite:
         return f"Error: File already exists and overwrite is False: {path}"
-    
+
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
-        return f"File written: {path}"
+        return f"File written: {p}"
     except Exception as e:
         return f"Error writing file: {e}"
 
@@ -173,11 +209,157 @@ def _merge_ensemble_results(results: list) -> str:
     return json.dumps(deduped, ensure_ascii=False, indent=2)
 
 
+_SUBAGENT_NO_ISSUE = "本维度未发现需要修订的问题"
+
+# 单维子代理提示词：Markdown 问题清单，不用 JSON 模式。
+# 实测 Qwen 在 response_format=json_object 下容易把输出额度全花在
+# 思考上、正文为空；Markdown 逐条输出稳定得多，代码再解析成 findings。
+_SUBAGENT_SYSTEM_TMPL = """# 角色
+
+你是资深标准化文件审查专家，精通 GB/T 1.1-2020。本次审查只使用下方提供的 skill 规则，逐条核对被审文件。
+
+# 通用审查原则
+
+1. 只报告有明确规则依据、能在原文中找到证据的问题；禁止臆测，禁止输出主观优化意见。
+2. 每条问题的「问题原文」必须与原文一字不差；必须能定位（章/节/条号或位置描述）。问题属“缺失必要内容”（应出现但全文未出现）时，「问题原文」写「原文缺失。」四个字，不得引用无关片段。
+3. 宁可漏报，不可误报：不确定的问题不输出。
+4. 严格遵守各 skill 的「审查范围限定」与「不应审查的内容」（豁免规则），不得越界审查。
+5. 文档中可能出现 “--- Page N ---” 分页标记、目次引导点（……）、文本抽取噪声（丢空格等），不得据此报错。
+6. 每条问题标注置信度：🟢 high（规则明确且证据确凿）、🟡 medium（规则适用但需人工确认）、🔴 low（疑似，可能与文本抽取有关）。
+7. 同一类问题（同一规则条款在多处违反）合并为一条，在「所处章节」中列出全部位置（如「4.2.1、5.3、7.1」），不得按位置拆分成多条。
+8. 不设置固定的问题数量：发现几条符合规则且证据充分的问题就输出几条，不要为了达到某个数量补充问题。
+9. 不要在 problem / suggestion 中引用具体 GB/T 1.1 条款号，用平实语言描述问题；规则依据写 skill 名和该 skill 内的检查项。
+
+# 本次审查的 skill 规则
+
+{skills}
+
+# 输出格式
+
+只输出本维度发现的问题清单（Markdown），严格遵守以下格式，不要输出任何额外内容、不要用 ``` 包裹：
+
+#### 1. （问题标题）
+
+- **所处章节**：（章/节/条号或位置描述）
+- **问题原文**：（原文片段，一字不差；缺失必要内容时写「原文缺失。」四个字）
+- **存在的问题**：（说明问题并注明依据的 skill 与检查项）
+- **修改建议**：（具体可执行的修改建议）
+- **严重程度**：🔴 严重 / 🟡 一般 / 🟢 建议
+- **置信度**：🟢 high / 🟡 medium / 🔴 low
+
+若本维度未发现问题，只输出：{no_issue}
+"""
+
+_MD_FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(.+?)\*\*\s*[：:]\s*(.*)$")
+_MD_TITLE_RE = re.compile(r"^####\s*(?:问题\s*)?\d+\s*[.、:：]?\s*(.*)$")
+
+_MD_FIELD_MAP = {
+    "所处章节": "chapter",
+    "所在章节": "chapter",
+    "章节": "chapter",
+    "位置": "chapter",
+    "问题原文": "original_text",
+    "原文": "original_text",
+    "存在的问题": "problem",
+    "问题描述": "problem",
+    "问题": "problem",
+    "修改建议": "suggestion",
+    "修改意见": "suggestion",
+    "建议": "suggestion",
+    "严重程度": "severity",
+    "置信度": "confidence",
+    "规则依据": "rule_ref",
+    "审查规则": "rule_ref",
+}
+
+
+def _parse_markdown_findings(text: str) -> list:
+    """把子代理的 Markdown 问题清单解析成 findings 列表。
+
+    只认 ``#### N.`` 开头的块；每个块内 ``- **字段**：值`` 形式的行按中文标签映射。
+    没有可解析块（例如模型只写了「本维度未发现...」）时返回 []。
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    blocks = re.split(r"(?m)^(?=####\s)", text)
+    findings = []
+    for block in blocks:
+        block = block.strip()
+        if not block.startswith("####"):
+            continue
+        lines = block.splitlines()
+        title = ""
+        m_title = _MD_TITLE_RE.match(lines[0].strip())
+        if m_title:
+            title = m_title.group(1).strip()
+        item = {"title": title}
+        for line in lines[1:]:
+            m = _MD_FIELD_RE.match(line)
+            if not m:
+                continue
+            key = _MD_FIELD_MAP.get(m.group(1).strip())
+            if key:
+                item[key] = m.group(2).strip()
+        if not item.get("problem") and title:
+            item["problem"] = title
+        # 子代理已给出置信度时映射到复核字段，避免后处理失败后一律显示 unknown。
+        conf_raw = (item.get("confidence") or "").lower()
+        for level in ("high", "medium", "low"):
+            if level in conf_raw:
+                item["review_confidence"] = level
+                break
+        if item.get("problem") or item.get("original_text"):
+            findings.append(item)
+    return findings
+
+
+def _parse_findings_result(text: str) -> list:
+    """兼容两种子代理输出：JSON 数组（旧）与 Markdown 清单（新）。"""
+    parsed, _ = try_parse_json((text or "").strip())
+    if isinstance(parsed, list):
+        return [f for f in parsed if isinstance(f, dict)]
+    if isinstance(parsed, dict) and isinstance(parsed.get("findings"), list):
+        return [f for f in parsed["findings"] if isinstance(f, dict)]
+    return _parse_markdown_findings(text)
+
+
+def _split_text_by_chars(text: str, cap: int) -> list:
+    """按段落把原文切成不超过 cap 字符的块（保留原文，不重排）。
+
+    优先在空行/换行处切；单段本身超长时硬切。中文文档没有空格分词，
+    不能用按词切分的工具，否则会把段落粘成一行。
+    """
+    text = text or ""
+    if cap <= 0 or len(text) <= cap:
+        return [text]
+    chunks = []
+    current = []
+    size = 0
+    for line in text.splitlines(keepends=True):
+        if size + len(line) > cap and current:
+            chunks.append("".join(current))
+            current, size = [], 0
+        if len(line) > cap:
+            # 单行超长：先冲刷已有内容，再按字符硬切
+            if current:
+                chunks.append("".join(current))
+                current, size = [], 0
+            for i in range(0, len(line), cap):
+                chunks.append(line[i:i + cap])
+            continue
+        current.append(line)
+        size += len(line)
+    if current:
+        chunks.append("".join(current))
+    return chunks or [text]
+
+
 def call_agent(
-    task: str, 
-    skills: list = None, 
+    task: str,
+    skills: list = None,
     model: str = None,
-    temperature: float = 0,
+    temperature: float = 0.1,
     doc_content: str = None,
     seed: int = None,
     runs: int = 1,
@@ -219,63 +401,31 @@ def call_agent(
         return f"Error: Failed to create AI client - {e}"
 
     model_name = model or os.environ.get("MODEL_NAME")
-    
-    skill_tag = "_".join(skills) if skills else "unknown"
-    messages = [
-        {
-            "role": "system", 
-            "content": (
-                "You are a GB/T 1.1 standard review specialist.\n"
-                "Output your review results as a JSON array.\n"
-                'Each finding must have: chapter, original_text, original_text_verbatim, problem, suggestion, skill_used, rule_ref.\n'
-                '  - "original_text": the EXACT verbatim text from the document (direct quote) that triggered this finding. This will be shown in the report as "问题原文". Must be a verbatim fragment from the document, NOT a description or summary. If the problem is about something missing, quote the surrounding text where it should have appeared.\n'
-                '  - "original_text_verbatim": same as original_text (redundant, kept for backward compatibility). Also a direct quote from the document.\n'
-                '  - "rule_ref": the specific rule in the skill that this finding is based on. Must be a direct quote or paraphrase of the rule from the "可审查的内容" list.\n'
-                'The "skill_used" field must record which skill detected this finding.\n'
-                "QUALITY CHECKLIST (MANDATORY — apply to EVERY finding before outputting):\n"
-                "  1. Which rule in **可审查的内容** supports this finding? If none, discard.\n"
-                "  2. Is this finding in the **不应审查的内容** scope? If yes, discard.\n"
-                "  3. Does rule_ref map to a specific checklist item? If not, improve it.\n"
-                "  4. Does the finding describe a real issue (not a style preference)?\n"
-                "  5. ⚠️ Suggestion accuracy: if the suggestion recommends WHERE to add/place content, "
-                "the position MUST match the skill's explicit ordering (see skill's \"应依次给出的内容\"). "
-                "Do NOT guess or use common-sense defaults. Always cross-check the suggestion's placement "
-                "against the skill's stated order. If the skill contains a ⚠️ 位置硬约束 note, follow it strictly.\n"
-                "IMPORTANT: Do NOT reference specific GB/T 1.1 clause numbers (like '8.7.3.3') "
-                "in problem or suggestion. Describe the issue in plain language. "
-                "The skill rules are your reference, but don't cite clause numbers.\n"
-                "Example:\n"
-                '[{"chapter": "3.1", "original_text": "支撑轮 jockey wheel", '
-                '"original_text_verbatim": "支撑轮 jockey wheel", '
-                '"problem": "...", '
-                '"suggestion": "...", '
-                f'"skill_used": "{skill_tag}", '
-                '"rule_ref": "来源标注格式是否正确"}]'
-                "\nIf no issues found, return empty array: []\n"
-                "Your findings must be thorough. Return [] only if you are certain there are no issues.\n"
-                "IMPORTANT: If document content is empty, unreadable, or you cannot determine the content, "
-                "return [] immediately. Do NOT fabricate or hallucinate findings.\n"
-                "如果文档内容为空、无法读取或无法确定内容，直接返回 []，不要编造。\n"
-                "Do NOT wrap JSON in markdown code blocks."
-            )
-        }
-    ]
-    
+
+    skill_parts = []
     if skills:
         for skill_name in skills:
             skill_content = _load_skill_content(skill_name)
             if not skill_content.startswith("Error"):
-                messages.append({
-                    "role": "user",
-                    "content": f"## Review Skill: {skill_name}\n\n{skill_content}"
-                })
-    
+                skill_parts.append(f"## {skill_name}\n\n{skill_content}")
+    skill_text = "\n\n---\n\n".join(skill_parts) or "（未指定 skill，按 GB/T 1.1-2020 通用要求审查）"
+
+    messages = [
+        {
+            "role": "system",
+            "content": _SUBAGENT_SYSTEM_TMPL.format(
+                skills=skill_text,
+                no_issue=_SUBAGENT_NO_ISSUE,
+            ),
+        }
+    ]
+
     if doc_content:
         messages.append({
             "role": "user",
-            "content": f"## Document to review:\n\n{doc_content}"
+            "content": f"## 被审文件\n\n{doc_content}"
         })
-    
+
     messages.append({"role": "user", "content": _enhance_task(task, skills)})
 
     # ── Subagent trajectory capture ──
@@ -295,20 +445,40 @@ def call_agent(
         }, model=model_name)
     
     try:
-        base_seed = seed if seed is not None else _get_seed()
         runs_to_do = max(1, runs)
-        
+
         all_raw_results = []
+        response = None
         for run_i in range(runs_to_do):
-            run_seed = int(hashlib.md5(f"{base_seed}_{run_i}".encode()).hexdigest(), 16) % (2**31) if runs_to_do > 1 else base_seed
             try:
                 response = client.chat.completions.create(
                     model=model_name,
                     messages=messages,
                     temperature=temperature if runs_to_do == 1 else min(temperature + 0.1 * run_i, 0.3),
-                    seed=run_seed,
-                    response_format={"type": "json_object"},
+                    max_tokens=SUBAGENT_MAX_TOKENS,
                 )
+
+                # 思考耗尽输出额度时，关思考重试一次
+                if response.choices:
+                    first = response.choices[0]
+                    if ((not (first.message.content or "").strip())
+                            and first.finish_reason == "length"
+                            and _THINKING_OFF_BODY):
+                        try:
+                            retry = client.chat.completions.create(
+                                model=model_name,
+                                messages=messages + [{
+                                    "role": "user",
+                                    "content": "上一次调用没有返回正文。不要思考，直接输出 Markdown 问题清单。",
+                                }],
+                                temperature=temperature,
+                                max_tokens=SUBAGENT_MAX_TOKENS,
+                                extra_body=_THINKING_OFF_BODY,
+                            )
+                            if retry.choices and (retry.choices[0].message.content or "").strip():
+                                response = retry
+                        except Exception as exc:
+                            logger.warning("关思考重试失败 %s", exc)
 
                 # OTel: 子 agent LLM span
                 if _otel_tracer:
@@ -336,15 +506,43 @@ def call_agent(
                         pass
 
                 if response.choices:
-                    message = response.choices[0].message
-                    all_raw_results.append(message.content or "")
+                    choice = response.choices[0]
+                    message = choice.message
+                    raw = message.content or ""
+                    if not raw.strip():
+                        finish = getattr(choice, "finish_reason", "") or ""
+                        reasoning = getattr(message, "reasoning_content", "") or ""
+                        hint = "模型只返回了思考内容" if reasoning.strip() else "模型返回空正文"
+                        all_raw_results.append(
+                            f"Error: {hint}（finish_reason={finish or 'unknown'}，"
+                            f"max_tokens={SUBAGENT_MAX_TOKENS}）"
+                        )
+                    else:
+                        all_raw_results.append(raw)
+                else:
+                    all_raw_results.append("Error: 模型响应中没有 choices")
             except Exception as run_err:
                 all_raw_results.append(f"Error: {run_err}")
-        
+
         if runs_to_do > 1:
-            result = _merge_ensemble_results(all_raw_results)
+            if all(r.startswith("Error:") for r in all_raw_results):
+                result = all_raw_results[0]
+            else:
+                parsed_runs = [
+                    json.dumps(_parse_findings_result(r), ensure_ascii=False)
+                    for r in all_raw_results
+                    if not r.startswith("Error:")
+                ]
+                result = _merge_ensemble_results(parsed_runs)
         else:
-            result = all_raw_results[0] if all_raw_results else "Error: No response"
+            raw = all_raw_results[0] if all_raw_results else "Error: No response"
+            if raw.startswith("Error:"):
+                result = raw
+            elif skills:
+                # 子代理给 Markdown 清单，转成 findings JSON 交给主代理和落盘逻辑。
+                result = json.dumps(_parse_findings_result(raw), ensure_ascii=False)
+            else:
+                result = raw
         
         if child_traj:
             resp_usage = {}
@@ -357,9 +555,7 @@ def call_agent(
             if child_traj.steps and child_traj.steps[0].get("type") == "thought":
                 child_traj.steps[0]["usage"] = resp_usage
                 child_traj.steps[0]["model"] = resp_model
-            from pathlib import Path as _Path
-            proj_root = _Path(__file__).resolve().parent.parent.parent
-            sub_dir = proj_root / "sessions"
+            sub_dir = SESSIONS_DIR
             res_path = child_traj.resolve_save_path(str(sub_dir))
             sub_path = child_traj.save(filepath=res_path) if res_path else None
             if sub_path:
@@ -583,7 +779,7 @@ def _read_document_text(path):
             return p.read_text(encoding="latin-1")
 
 
-def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = True) -> str:
+def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = False) -> str:
     """
     并行运行多个 subagent 进行审查。
     
@@ -708,7 +904,15 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     except ImportError:
         logger.debug("get_thread_trajectory 不可用")
 
-    def worker(idx: int, task: str, skills: list = None, model: str = None, use_ensemble: bool = False):
+    chunks = [content_to_use] if content_to_use else [""]
+    if content_to_use:
+        chunks = _split_text_by_chars(content_to_use, SUBAGENT_DOC_CHARS)
+        if len(chunks) > 1:
+            print(f"[run_subagents_parallel] 原文 {len(content_to_use)} 字符，"
+                  f"按 {SUBAGENT_DOC_CHARS} 字符切成 {len(chunks)} 段分别审查", flush=True)
+
+    def worker(idx: int, task: str, skills: list = None, model: str = None,
+               use_ensemble: bool = False, chunks: list = None):
         try:
             _set_key_index(_parent_key_index)
             set_current_doc_path(_parent_doc_path)
@@ -719,8 +923,43 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             if _parent_trajectory:
                 from core.trajectory import set_thread_trajectory
                 set_thread_trajectory(_parent_trajectory)
-            with _subagent_slots:
-                result = call_agent(task, skills, model=model, runs=(2 if use_ensemble else 1), _otel_tracer=_parent_otel_tracer)
+
+            parts = []
+            chunks = chunks or [""]
+            total = len(chunks)
+            for ci, chunk in enumerate(chunks):
+                if chunk:
+                    note = ""
+                    if total > 1:
+                        note = (
+                            f"\n\n⚠️ 本次送审的是全文第 {ci + 1}/{total} 段（原文过长已按段落切分）。"
+                            "只审查本段内容；不要因为本段缺少其他章节而报「缺失必要内容」。"
+                        )
+                    full_task = (
+                        f"## 被审文件（第 {ci + 1}/{total} 段）\n\n{chunk}\n\n"
+                        f"## 本次审查任务\n{task}{note}"
+                    )
+                else:
+                    full_task = task
+                with _subagent_slots:
+                    parts.append(call_agent(
+                        full_task, skills, model=model,
+                        runs=(2 if use_ensemble else 1),
+                        _otel_tracer=_parent_otel_tracer,
+                    ))
+
+            failed = [p for p in parts if str(p).startswith("Error:")]
+            valid = [p for p in parts if not str(p).startswith("Error:")]
+            if failed:
+                errors.append(
+                    f"subagent[{idx}] skills={skills}: {len(failed)}/{len(parts)} 段失败：{failed[0][:200]}"
+                )
+            if not valid:
+                result = failed[0] if failed else "Error: 无响应"
+            elif len(valid) == 1:
+                result = valid[0]
+            else:
+                result = _merge_ensemble_results(valid)
             results[idx] = result
             # 收集子 agent trajectory 路径
             from core.trajectory import get_thread_sub_path
@@ -730,19 +969,18 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
         except Exception as e:
             results[idx] = f"Error: {e}"
             errors.append(f"subagent[{idx}] skills={skills}: {e}")
-    
+
     threads = []
     for i, sa in enumerate(subagents):
         task = sa.get("task", "")
         skills = sa.get("skills")
         model = sa.get("model")
-        
-        if content_to_use:
-            full_task = f"## Document to review:\n\n{content_to_use}\n\n## Your task:\n{task}"
-        else:
-            full_task = task
-        
-        t = threading.Thread(target=worker, args=(i, full_task, skills, model, ensemble), daemon=True)
+
+        t = threading.Thread(
+            target=worker,
+            args=(i, task, skills, model, ensemble, chunks),
+            daemon=True,
+        )
         threads.append(t)
         t.start()
     
@@ -753,39 +991,28 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
         print(f"[run_subagents_parallel] {len(errors)} worker errors: {'; '.join(errors[:5])}")
     
     all_findings = []
-    
+    by_skill = {}
+
     for i, sa in enumerate(subagents):
         r = results[i]
+        skill_name = "_".join(sa.get("skills", [])) or f"subagent_{i+1}"
         if r is None:
             print(f"[run_subagents_parallel] subagent[{i}] ({sa.get('skills', [])}) returned None")
+            errors.append(f"{skill_name}: 无结果")
             continue
         if r.startswith("Error:"):
             print(f"[run_subagents_parallel] subagent[{i}] ({sa.get('skills', [])}) error: {r[:200]}")
+            errors.append(f"{skill_name}: {r[:300]}")
             continue
-        
-        text = r.strip()
-        
-        # Let try_parse_json handle markdown extraction and JSON array/object
-        # extraction through its internal strategies chain.
-        # Pre-stripping ``` markers here would break the "extract markdown" strategy
-        # inside try_parse_json. So pass the raw text directly.
-        findings, parse_err = try_parse_json(text)
-        
-        if not isinstance(findings, list):
-            # Last resort: try to find a JSON array anywhere in the response
-            array_match = re.search(r'\[[\s\S]*\]', text)
-            if array_match:
-                findings, parse_err = try_parse_json(array_match.group())
-        
-        if isinstance(findings, list):
-            skill_name = "_".join(sa.get("skills", [])) or f"subagent_{i+1}"
-            for f in findings:
-                if isinstance(f, dict):
-                    if not f.get("skill_used"):
-                        f["skill_used"] = skill_name
-                    all_findings.append(f)
-        else:
-            print(f"[run_subagents_parallel] subagent[{i}] ({sa.get('skills', [])}) JSON parse failed: {parse_err[:200]}")
+
+        findings = _parse_findings_result(r)
+        if not findings:
+            print(f"[run_subagents_parallel] subagent[{i}] ({sa.get('skills', [])}) 未解析到问题")
+        for f in findings:
+            if not f.get("skill_used"):
+                f["skill_used"] = skill_name
+        by_skill[skill_name] = findings
+        all_findings.extend(findings)
 
     # Dedup by content hash
     seen_hashes = set()
@@ -801,15 +1028,25 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             seen_hashes.add(h)
             deduped.append(f)
 
-    # Save full findings to a temp file so AI can read them later
-    import tempfile as _tempfile
+    # 落盘到 DATA_DIR/findings/<run>/，固定 UTF-8。
+    # 旧实现用 NamedTemporaryFile 默认编码（中文 Windows 是 GBK），主代理用 UTF-8
+    # 读取会报 "codec can't decode byte 0xb7"，进而卡在反复重试里。
     try:
-        _fh = _tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.json', prefix=f'findings_')
-        _fh.write(json.dumps(deduped, ensure_ascii=False, indent=2))
-        _findings_path = _fh.name
-        _fh.close()
+        _run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        _findings_dir = FINDINGS_DIR / _run_id
+        _findings_dir.mkdir(parents=True, exist_ok=True)
+        _findings_path = _findings_dir / "_all.json"
+        _findings_path.write_text(json.dumps(deduped, ensure_ascii=False, indent=2), encoding="utf-8")
+        for _name, _items in by_skill.items():
+            safe = re.sub(r"[^\w\-]+", "_", _name)[:80] or "skill"
+            (_findings_dir / f"{safe}.json").write_text(
+                json.dumps(_items, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        _LAST_FINDINGS_PATH["json"] = str(_findings_path)
+        _LAST_FINDINGS_PATH["dir"] = str(_findings_dir)
     except Exception as _e:
         _findings_path = f"Error saving findings: {_e}"
+        _findings_dir = None
 
     # Collect all reviewed skills from subagents
     _reviewed_skills = []
@@ -853,15 +1090,22 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             _summary_by_skill[_sk] = {"findings": _skill_counts[_sk], "reviewed": False}
 
     _summary = {
-        "status": "success",
+        "status": "success" if not errors else "partial",
         "skills_reviewed": _reviewed_skills,
         "skills_with_findings": sorted(_sk for _sk, _cnt in _skill_counts.items() if _cnt > 0),
         "total_findings": len(deduped),
-        "findings_path": _findings_path,
+        "findings_path": str(_findings_path),
+        "findings_dir": str(_findings_dir) if _findings_dir else "",
         "summary_by_skill": _summary_by_skill,
         "quality_warnings": quality_warnings if quality_warnings else None,
+        "errors": errors or None,
         "ensemble": ensemble,
         "sub_agent_trajectories": _subagent_traj_paths,
+        "next": (
+            "完整问题清单已写入 findings_path，不在本条消息里。"
+            "生成报告前调用 read_findings() 读取（可按 dimension 只读某个 skill）。"
+            "不要用 read_file 或 python 读取 findings JSON。"
+        ),
     }
     
     # 将子 agent 路径存入 thread-local，供 agent_loop 读取
@@ -869,6 +1113,67 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     set_thread_sub_agent_paths(_subagent_traj_paths)
     
     return json.dumps(_summary, ensure_ascii=False, indent=2)
+
+
+def read_findings(path: str = "", dimension: str = "") -> str:
+    """读取子代理问题清单（只允许读 DATA_DIR/findings 下的文件）。
+
+    - 不传参数：读本次任务最近一次 run_subagents_parallel 的合并清单；
+    - 传 dimension：按 skill 名/编号前缀读该维度单独的结果；
+    - 传 path：读 run_subagents_parallel 返回的具体路径（文件或目录）。
+    """
+    raw = (path or "").strip().strip('"')
+    base = None
+    if raw:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = PROJECT_ROOT / p
+        try:
+            resolved = p.resolve()
+            resolved.relative_to(FINDINGS_DIR.resolve())
+            base = resolved
+        except (ValueError, OSError):
+            return f"Error: 只能读取 findings 目录下的文件：{raw}"
+    else:
+        last = _LAST_FINDINGS_PATH.get("json") or ""
+        if not last:
+            return "Error: 还没有可读的问题清单，请先调用 run_subagents_parallel"
+        base = Path(last)
+
+    if base.is_dir():
+        if dimension:
+            hits = sorted(base.glob(f"*{dimension}*.json"))
+            if not hits:
+                hits = sorted(base.glob(f"*{dimension.split('_')[0]}*.json"))
+            if not hits:
+                return f"Error: 未找到维度 {dimension} 的结果；目录：{base}"
+            base = hits[0]
+        else:
+            base = base / "_all.json"
+
+    if dimension and base.is_file():
+        # 传入的是合并清单，但指定了维度：在目录里找单维度文件。
+        hits = sorted(base.parent.glob(f"*{dimension}*.json"))
+        if not hits:
+            hits = sorted(base.parent.glob(f"*{dimension.split('_')[0]}*.json"))
+        if hits:
+            base = hits[0]
+
+    if not base.is_file():
+        return f"Error: findings 文件不存在：{base}"
+
+    try:
+        text = base.read_text(encoding="utf-8")
+    except Exception as e:
+        return f"Error: 读取 findings 失败：{e}"
+
+    if len(text) > FINDINGS_READ_MAX_CHARS:
+        cut = text.find("\n\n", FINDINGS_READ_MAX_CHARS)
+        cut = cut if cut > 0 else FINDINGS_READ_MAX_CHARS
+        text = text[:cut] + (
+            "\n\n...[问题清单过长已截断。可按 dimension 读取单个 skill 的完整结果]"
+        )
+    return text
 
 
 def task_create(title: str, deps: list = None, session_id: str = None) -> str:
@@ -997,6 +1302,11 @@ def report_save(filename: str, content: str = "", session_id: str = None, findin
             logger.warning("读取 report_path %s 失败: %s", report_path, e)
     if not findings and findings_path:
         findings = _load_findings_from_path(findings_path)
+    if not (content or "").strip():
+        return (
+            "Error: report_save 需要报告正文。请传 content（完整 Markdown），"
+            "或先用 write_file 写成文件再传 report_path；只传 findings_path 不会生成报告。"
+        )
     if not filename.endswith(".md"):
         filename += ".md"
     
@@ -1242,7 +1552,7 @@ HELPER_TOOLS = [
         "type": "function",
         "function": {
         "name": "run_subagents_parallel",
-             "description": "Run multiple subagents in PARALLEL for review. Pass doc_path to load document (recommended). Returns a structured summary with skills_reviewed, skills_with_findings, summary_by_skill, and findings_path. Full findings are saved to findings_path - use read_file(findings_path) to get them. This is a CONVENIENCE tool only - it does NOT auto-save anything. AI decides what to do with the results.",
+             "description": "Run multiple subagents in PARALLEL for review. Pass doc_path to load document (recommended). Returns a structured summary with skills_reviewed, skills_with_findings, summary_by_skill, and findings_path. Full findings are saved to findings_path - use read_findings(findings_path) to get them. This is a CONVENIENCE tool only - it does NOT auto-save anything. AI decides what to do with the results.",
              "parameters": {
                  "type": "object",
                  "properties": {
@@ -1270,6 +1580,20 @@ HELPER_TOOLS = [
                  },
                  "required": ["subagents"],
              },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_findings",
+            "description": "Read the subagent findings list saved by run_subagents_parallel. Call this ONCE before writing the report (do NOT use read_file or python to read findings JSON). Omit arguments to read the merged list from the latest run; pass dimension to read a single skill's findings.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "findings_path or findings_dir returned by run_subagents_parallel (optional)"},
+                    "dimension": {"type": "string", "description": "Skill name or numeric prefix, e.g. '06_terms_definitions' or '06' (optional)"},
+                },
+            },
         },
     },
     {
@@ -2173,7 +2497,7 @@ def supplement_review(
     task = (
         f"Review the document focusing ONLY on these checklist items from "
         f"skill \"{skill_name}\":\n\n{items_text}\n\n"
-        f"Return findings as JSON array. If no issues found, return []."
+        f"按系统提示中的 Markdown 问题清单格式输出；未发现问题时只输出“{_SUBAGENT_NO_ISSUE}”。"
     )
 
     seed_source = f"{task}|{skill_name}"
@@ -2272,6 +2596,7 @@ TOOL_HANDLERS = {
     "document_chunk": document_chunk,
     "document_merge_findings": document_merge_findings,
     "run_subagents_parallel": run_subagents_parallel,
+    "read_findings": read_findings,
     "session_create": session_create,
     "session_save_content": session_save_content,
     "session_update": session_update,

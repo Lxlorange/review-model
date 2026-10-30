@@ -224,6 +224,7 @@ class ChatCompletions:
         seed: int = None,
         response_format: dict = None,
         max_tokens: int = None,
+        extra_body: dict = None,
         **kwargs,
     ) -> ChatCompletionResponse:
         url = f"{self._client.base_url.rstrip('/')}/chat/completions"
@@ -258,12 +259,27 @@ class ChatCompletions:
                 # 中文按 1 字符≈1 token 保守估计；英文/JSON 通常更少，留出 reserve。
                 context = int(os.environ.get("MODEL_CONTEXT_TOKENS", "65536"))
                 reserve = int(os.environ.get("MODEL_OUTPUT_RESERVE", "2048"))
+                # 下限：模型思考也占输出额度，压到几百 token 只会得到空正文。
+                # 输入真的超长时由 agent 循环裁剪历史工具结果，不在这里无限压缩输出。
+                min_output = int(os.environ.get("MODEL_MIN_OUTPUT_TOKENS", "2048"))
                 input_chars = sum(len(str(m.get("content") or "")) for m in messages)
+                for m in messages:
+                    for tc in m.get("tool_calls") or []:
+                        input_chars += len(str((tc.get("function") or {}).get("arguments") or ""))
                 if tools:
                     input_chars += len(json.dumps(tools, ensure_ascii=False))
-                cap = max(256, context - input_chars - reserve)
-                payload["max_tokens"] = max(256, min(requested, cap))
-                if requested > cap:
+                cap = context - input_chars - reserve
+                if cap < min_output:
+                    payload["max_tokens"] = min_output
+                    print(
+                        f"[ai_client] 输入过长：context={context}, input≈{input_chars}, "
+                        f"reserve={reserve}，输出仍保底 {min_output} token；"
+                        "应在 agent 循环里裁剪历史工具结果",
+                        flush=True,
+                    )
+                else:
+                    payload["max_tokens"] = max(min_output, min(requested, cap))
+                if requested > cap >= min_output:
                     print(
                         f"[ai_client] max_tokens {requested} -> {payload['max_tokens']} "
                         f"(context={context}, input≈{input_chars}, reserve={reserve})",
@@ -286,6 +302,12 @@ class ChatCompletions:
                 for key, value in extra.items():
                     if key not in ("model", "messages", "tools"):
                         payload[key] = value
+
+        # 单次调用的额外参数，优先于全局 MODEL_EXTRA_BODY。
+        if isinstance(extra_body, dict):
+            for key, value in extra_body.items():
+                if key not in ("model", "messages", "tools"):
+                    payload[key] = value
 
         trace_kind = self._client.trace_kind
         trace_base_url = self._client.base_url

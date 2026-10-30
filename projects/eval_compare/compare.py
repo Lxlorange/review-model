@@ -3,7 +3,7 @@
 
     cd projects/eval_compare
     python compare.py --limit 5 --stats
-    python compare.py --model-dir data/runs/eval/baseline/<stamp>/qwen3.8-27b
+    python compare.py --model-dir data/runs/eval/qwen/<stamp>/qwen3.8-27b
 
 生产参考：data/inputs/prod_review/summaries_train/*.md
 模型结果：<model-dir>/<doc_id>.job.json 或 <doc_id>.md
@@ -59,6 +59,23 @@ def _f1(precision, recall):
     return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
 
 
+CONFIDENCE_RANK = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
+
+
+def _normalize_finding(f):
+    """job.json 的 original_text/review_confidence 映射到对比字段。"""
+    return {
+        "title": f.get("title") or f.get("problem") or "",
+        "chapter": f.get("chapter") or "",
+        "quote": f.get("quote") or f.get("original_text") or f.get("original_text_verbatim") or "",
+        "problem": f.get("problem") or f.get("title") or "",
+        "suggestion": f.get("suggestion") or "",
+        "confidence": f.get("confidence") or f.get("review_confidence") or "",
+        "note": f.get("note") or f.get("review_note") or "",
+        "skill_used": f.get("skill_used") or "",
+    }
+
+
 def parse_md(path):
     path = Path(path)
     if not path.is_file():
@@ -93,7 +110,7 @@ def parse_job(path):
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return [], {}
-    return data.get("findings") or [], data
+    return [_normalize_finding(f) for f in (data.get("findings") or [])], data
 
 
 def parse_summary_items(path):
@@ -171,16 +188,22 @@ def _safe_div(a, b):
     return a / b if b else 0.0
 
 
-def evaluate(rows, production_dir, summary_items, docs_dir, model_dir, threshold):
+def evaluate(rows, production_dir, summary_items, docs_dir, model_dir, threshold, min_confidence="all"):
     per_doc = []
     by_skill = Counter()
     by_skill_matched = Counter()
+    min_rank = CONFIDENCE_RANK.get(min_confidence, 0)
     for row in rows:
         doc_id = row["doc_id"]
         prod = parse_md(Path(production_dir) / f"{doc_id}.md") or summary_items.get(doc_id, [])
         findings, job = parse_job(Path(model_dir) / f"{doc_id}.job.json")
         if not findings:
             findings = parse_md(Path(model_dir) / f"{doc_id}.md")
+        if min_rank:
+            findings = [
+                f for f in findings
+                if CONFIDENCE_RANK.get(str(f.get("confidence") or "").lower().split()[-1], 0) >= min_rank
+            ]
         doc_path = Path(docs_dir) / f"{doc_id}.txt"
         doc_text = doc_path.read_text(encoding="utf-8", errors="replace") if doc_path.is_file() else ""
         matched = match_findings(prod, findings, threshold)
@@ -312,6 +335,8 @@ def main():
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--out", default=str(OUT))
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument("--min-confidence", choices=("all", "low", "medium", "high"), default="all",
+                        help="只统计不低于该置信度的模型 findings；旧 production 已过滤 low")
     parser.add_argument("--expected", default="", help="目标 JSON；留空用内置 target")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--doc", default="")
@@ -328,7 +353,8 @@ def main():
         for row in rows[:10]:
             print(row["doc_id"])
         return
-    report = evaluate(rows, args.production, summary_items, args.docs, args.model_dir, args.threshold)
+    report = evaluate(rows, args.production, summary_items, args.docs, args.model_dir,
+                      args.threshold, args.min_confidence)
     expected = expected_scores(report["overall"], target)
     if args.stats:
         print(json.dumps({"metrics": report["overall"], "expected": expected}, ensure_ascii=False, indent=2))
