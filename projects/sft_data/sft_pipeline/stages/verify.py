@@ -15,6 +15,22 @@ from .clean import contradictions, reject_reason
 VERDICTS = ("pass", "fail", "uncertain")
 
 
+def _stratified(samples, limit):
+    """按任务族轮转取样，避免 max_samples 只截到第一族。"""
+    groups = {}
+    for sample in samples:
+        groups.setdefault(sample.task_family or "unknown", []).append(sample)
+    queues = [groups[key] for key in sorted(groups)]
+    picked = []
+    index = 0
+    while len(picked) < limit and any(queues):
+        queue = queues[index % len(queues)]
+        if queue:
+            picked.append(queue.pop(0))
+        index += 1
+    return picked
+
+
 def run(samples, teacher, rulebook, path, done=None, config=None):
     """逐条验证并追加到 verified.jsonl。调用失败的不写，下次 --resume 会重试。"""
     config = config or {}
@@ -30,7 +46,7 @@ def run(samples, teacher, rulebook, path, done=None, config=None):
     pending = [sample for sample in samples if sample.sample_id not in done]
     max_samples = int(config.get("max_samples") or 0)
     if max_samples:
-        pending = pending[:max_samples]
+        pending = _stratified(pending, max_samples)
     log(f"验证：待处理 {len(pending)} 条，已完成 {len(samples) - len(pending)} 条，"
         f"矛盾 {len(fail_map)} 条，待复核 {len(review_map)} 条")
 

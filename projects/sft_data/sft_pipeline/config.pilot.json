@@ -1,8 +1,8 @@
 {
   "paths": {
     "standards": "data/inputs/standards",
-    "uploads": "data/inputs/uploads",
-    "tasks": "data/inputs/tasks",
+    "uploads": "data/inputs/prod_review/docs/train",
+    "tasks": "data/inputs/prod_review/tasks/messages",
     "prod_review": "data/inputs/prod_review",
     "manifest": "data/inputs/prod_review/manifest.jsonl",
     "rules": "projects/sft_data/sft_pipeline/rules/gb11_full.md",
