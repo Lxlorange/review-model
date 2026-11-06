@@ -8,7 +8,7 @@ from collections import Counter
 
 from ..catalog import agent_by_id
 from ..io_util import append_jsonl, dump_text, log, parse_object, read_jsonl, write_jsonl
-from ..rules import skill_text, task_clause_text, task_line
+from ..rules import skill_text, task_clause_text, task_instruction, task_line
 from ..teacher import TeacherError
 from .clean import contradictions, reject_reason
 
@@ -55,7 +55,7 @@ def run(samples, teacher, rulebook, path, done=None, config=None):
     for index, sample in enumerate(pending, 1):
         started = time.monotonic()
         verdict, reason, confidence, raw = _check(
-            sample, fail_map, review_map, agent, teacher, rulebook, config
+            sample, agent, teacher, rulebook, config
         )
         if not verdict:
             call_failed += 1
@@ -76,14 +76,12 @@ def run(samples, teacher, rulebook, path, done=None, config=None):
     return dict(counts)
 
 
-def _check(sample, fail_map, review_map, agent, teacher, rulebook, config):
+def _check(sample, agent, teacher, rulebook, config):
+    if not sample.instruction.strip():
+        sample.instruction = task_instruction(sample.task_code)
     reason = reject_reason(sample)
     if reason:
         return "fail", reason, None, ""
-    if sample.sample_id in fail_map:
-        return "fail", fail_map[sample.sample_id], None, ""
-    if sample.sample_id in review_map:
-        return "uncertain", review_map[sample.sample_id], None, ""
     if not _should_llm(sample, config):
         return "pass", "确定性检查通过", None, ""
 

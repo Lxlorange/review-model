@@ -7,7 +7,7 @@ from collections import Counter
 
 from ..catalog import OUTPUT_CONTRACT, ROUTES, agents_for, codes_for
 from ..io_util import append_jsonl, dump_text, log, parse_samples
-from ..rules import case_text, clause_text, exclusion_text, skill_text, task_text
+from ..rules import case_text, clause_text, exclusion_text, skill_text, task_instruction, task_text
 from ..schema import Sample, empty_answer
 from ..teacher import TeacherError
 
@@ -122,7 +122,7 @@ def _sample(template_id, index, row, material, agent):
         agent_id=agent["id"],
         label=label,
         material=material.text,
-        instruction=str(row.get("instruction") or ""),
+        instruction=str(row.get("instruction") or "").strip() or task_instruction(task_code),
         answer=values,
         status="ready",
     )

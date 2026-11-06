@@ -3,7 +3,7 @@
 
     .env:
       PRODUCTION_API_BASE=https:///gateway/v1
-      PRODUCTION_MODEL=zhjtdmx-dsv4p
+      PRODUCTION_MODEL=zhjtdmx-dsv4.1f
       PRODUCTION_API_KEY=...
       PRODUCTION_API_STYLE=responses   # 可选；不填时按域名自动判断
 """
@@ -11,8 +11,10 @@
 import http.client
 import json
 import os
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -34,15 +36,32 @@ DEFAULT_UA = (
     "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
 )
 
+BROWSER_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
+}
 
-def _headers(api_key):
+_LAST_REQUEST = 0.0
+_THROTTLE_LOCK = threading.Lock()
+
+
+def _headers(api_key, base_url=""):
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
-        "Accept": "application/json",
-        "Accept-Language": "zh-CN,zh;q=0.9",
+        **BROWSER_HEADERS,
         "User-Agent": os.environ.get("TEACHER_USER_AGENT") or DEFAULT_UA,
     }
+    parsed = urllib.parse.urlsplit(base_url or "")
+    if parsed.scheme and parsed.netloc:
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        headers["Origin"] = origin
+        headers["Referer"] = origin + "/"
     extra = os.environ.get("TEACHER_EXTRA_HEADERS", "").strip()
     if extra:
         try:
@@ -52,6 +71,18 @@ def _headers(api_key):
         if isinstance(data, dict):
             headers.update({str(k): str(v) for k, v in data.items()})
     return headers
+
+
+def _throttle():
+    global _LAST_REQUEST
+    interval = float(os.environ.get("TEACHER_REQUEST_INTERVAL_S", "1.0") or "0")
+    if interval <= 0:
+        return
+    with _THROTTLE_LOCK:
+        wait = _LAST_REQUEST + interval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _LAST_REQUEST = time.monotonic()
 
 
 def _text_from_responses(data):
@@ -166,10 +197,11 @@ class Teacher:
         last_error = ""
         for attempt in range(attempts):
             body = json.dumps(self._payload(system_prompt, user_prompt, current_max), ensure_ascii=False).encode("utf-8")
+            _throttle()
             request = urllib.request.Request(
                 self._url(),
                 data=body,
-                headers=_headers(self.api_key),
+                headers=_headers(self.api_key, self.base_url),
                 method="POST",
             )
             try:
@@ -186,6 +218,20 @@ class Teacher:
                 raise
             except urllib.error.HTTPError as exc:
                 last_error = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:300]}"
+                content_type = (exc.headers.get("Content-Type") if exc.headers else "") or ""
+                if exc.code == 403 and "text/html" in content_type.lower():
+                    wait = max(1.0, float(os.environ.get("TEACHER_403_RETRY_DELAY_S", "30")))
+                    retry_after = (exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
+                    if retry_after:
+                        try:
+                            wait = max(wait, float(retry_after))
+                        except ValueError:
+                            pass
+                    if attempt < attempts - 1:
+                        print(f"[teacher] 403 网关拦截，等待 {wait:.0f}s 后重试", flush=True)
+                        time.sleep(min(120.0, wait))
+                        continue
+                    raise TeacherError(last_error) from exc
                 if exc.code in (401, 403, 404):
                     raise TeacherError(last_error) from exc
                 wait = base_delay * (2 ** attempt)

@@ -7,7 +7,7 @@ from typing import Optional
 
 FAMILIES = ("规范性审查", "语言表达", "内部一致性")
 LABELS = ("违规", "合规", "不适用")
-VERIFY_STATUSES = ("pass", "fail", "uncertain")
+VERIFY_STATUSES = ("pass", "fail", "uncertain", "repaired", "conflict", "resolved")
 ANSWER_KEYS = ("判断", "所处位置", "问题原文", "存在的问题", "修改建议", "任务编码", "规则依据")
 
 

@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from ..catalog import EXCLUDED_TASK_CODES, IN_TEXT_ONLY_CODES, family_of
 from ..io_util import garbled_reason, has_fake_hanzi
+from ..rules import task_instruction
 from ..schema import ANSWER_KEYS, FAMILIES, LABELS
 
 CLAUSE_NUMBER = re.compile(r"第\s*\d+(?:\.\d+)+\s*条")
@@ -20,23 +21,26 @@ PROBE_BLOCKLIST = ("CS2026-384", "CS2026-38", "CS2026-179", "CS2026-176", "CS202
 SPLIT_RATIOS = {"train": 0.8, "dev": 0.1, "accept": 0.1}
 SPLIT_SEED = 20261010
 TARGET_TOTAL = 20000
+CONFLICT_PREFER_LABELS = ()
 
 
-def prepare(samples, quota=None):
+def prepare(samples, quota=None, options=None):
     """返回 (保留, 丢弃原因计数)。同一标准的改写件跟原件走同一组。"""
-    fail_map, review_map = contradictions(samples)
+    options = options or {}
     kept = []
     reasons = Counter()
     for sample in samples:
+        filled = _fill_instruction(sample)
+        if filled and sample.material.strip() and sample.verify_status == "fail" and "缺少材料或题目" in sample.verify_reason:
+            sample.verify_status = "repaired"
+            sample.verify_reason = "补全题目"
         reason = reject_reason(sample)
-        if not reason:
-            reason = fail_map.get(sample.sample_id, "")
-        if not reason:
-            reason = review_map.get(sample.sample_id, "")
         if reason:
             reasons[reason] += 1
             continue
         kept.append(sample)
+    kept, resolved = resolve_conflicts(kept, options)
+    reasons["冲突消解"] += resolved
     deduped, removed = dedupe(kept)
     reasons["重复"] += removed
     merged = group_samples(deduped)
@@ -46,8 +50,54 @@ def prepare(samples, quota=None):
     return merged, reasons
 
 
+def _fill_instruction(sample):
+    if sample.instruction.strip():
+        return False
+    sample.instruction = task_instruction(sample.task_code)
+    return bool(sample.instruction)
+
+
+def resolve_conflicts(samples, options=None):
+    """同一标准、同一任务、同一材料只保留一条；优先已验证、目标标签。"""
+    options = options or {}
+    prefer = tuple(options.get("conflict_prefer_labels") or CONFLICT_PREFER_LABELS)
+    groups = defaultdict(list)
+    for sample in samples:
+        key = (
+            ("historical", sample.sample_id)
+            if sample.source_kind == "historical"
+            else (sample.standard_id or sample.doc_id, sample.task_code, _norm(sample.material))
+        )
+        groups[key].append(sample)
+    kept = []
+    dropped = 0
+    for rows in groups.values():
+        if len({row.label for row in rows}) <= 1:
+            kept.extend(rows)
+            continue
+        winner = min(rows, key=lambda row: _conflict_rank(row, prefer))
+        chosen = [row for row in rows if row.label == winner.label]
+        for row in chosen:
+            if row.verify_status == "conflict":
+                row.verify_status = "resolved"
+                row.verify_reason = "冲突消解"
+        kept.extend(chosen)
+        dropped += len(rows) - len(chosen)
+    return kept, dropped
+
+
+def _conflict_rank(sample, prefer):
+    return (
+        0 if sample.verify_status == "pass" else 1,
+        0 if sample.label in prefer else 1,
+        0 if sample.source_kind == "rewrite" else 1,
+        0 if str(sample.answer.get("问题原文") or "").strip() else 1,
+        sample.sample_id,
+    )
+
+
 def contradictions(samples):
-    """同一标准、同一任务、同一材料和题目下，标签相反才算矛盾。
+    """同一标准、同一任务、同一材料下，标签相反才算矛盾。
 
     同一标签有多个问题原文是合法的：一个文段本来就可能有多处错误，后面的 group_samples 会合并成多条发现。
     """
@@ -62,7 +112,6 @@ def contradictions(samples):
             sample.standard_id or sample.doc_id,
             sample.task_code,
             _norm(sample.material),
-            _norm(sample.instruction),
         )
         groups[key].append(sample)
     fail = {}
@@ -172,7 +221,10 @@ def reject_reason(sample):
     if sample.status != "ready":
         return "尚未生成"
     if sample.verify_status == "fail":
-        return f"验证未通过：{sample.verify_reason}" if sample.verify_reason else "验证未通过"
+        if "同一输入出现相反标签" in sample.verify_reason:
+            sample.verify_status = "conflict"
+        else:
+            return f"验证未通过：{sample.verify_reason}" if sample.verify_reason else "验证未通过"
     if sample.verify_status == "uncertain":
         return f"验证待复核：{sample.verify_reason}" if sample.verify_reason else "验证不确定，待人工复核"
     if sample.truncated:
@@ -346,6 +398,7 @@ def _dedupe_key(sample):
         sample.label,
         quote,
         _norm(sample.instruction),
+        _norm(sample.material),
     ])
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 

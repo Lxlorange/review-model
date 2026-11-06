@@ -53,7 +53,7 @@ def main():
     out = ROOT / paths["output"]
     out.mkdir(parents=True, exist_ok=True)
     if args.clean_only:
-        _clean(out, use_verified=True, quota=config.get("quota"))
+        _clean(out, use_verified=True, quota=config.get("quota"), options=config.get("clean"))
         return
     resume = args.resume or args.drop_garbled
     if not resume:
@@ -159,7 +159,7 @@ def main():
                     break
 
     log("清洗")
-    _clean(out, use_verified=bool((config.get("verify") or {}).get("enabled", True)), quota=config.get("quota"))
+    _clean(out, use_verified=bool((config.get("verify") or {}).get("enabled", True)), quota=config.get("quota"), options=config.get("clean"))
 
 
 def _drop_garbled(out):
@@ -225,14 +225,14 @@ def _done_verify(path):
     return {row.get("sample_id") for row in read_jsonl(path) if row.get("sample_id")}
 
 
-def _clean(out, use_verified=True, quota=None):
+def _clean(out, use_verified=True, quota=None, options=None):
     verified_path = out / "verified.jsonl"
     if use_verified and verified_path.exists():
         samples = _samples(verified_path)
     else:
         samples = _samples(out / "seeds.jsonl") + _samples(out / "refined.jsonl") + _samples(out / "historical_samples.jsonl")
     _apply_standard_ids(samples, out)
-    kept, reasons = clean_stage.prepare(samples, quota)
+    kept, reasons = clean_stage.prepare(samples, quota, options)
     splits = clean_stage.assign_splits(kept)
     by_split = {"train": [], "dev": [], "accept": [], "probe": []}
     for sample in kept:

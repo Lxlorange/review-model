@@ -67,6 +67,13 @@ def task_line(code):
     return f"{item['code']} {item['element']}/{item['subelement']} 依据：{item['basis']}"
 
 
+def task_instruction(code):
+    item = TASK_BY_CODE.get(code)
+    if not item:
+        return ""
+    return f"审查{item.get('element', '')}中的{item.get('subelement', '')}"
+
+
 def task_clause_text(code, book, limit=4000):
     """按单条任务的依据取条款原文，供验证者判断规则前提。"""
     item = TASK_BY_CODE.get(code)

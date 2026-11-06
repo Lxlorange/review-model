@@ -6,7 +6,7 @@ import time
 
 from ..catalog import OUTPUT_CONTRACT, agent_by_id, codes_for
 from ..io_util import append_jsonl, dump_text, log, parse_object, parse_samples
-from ..rules import clause_text
+from ..rules import clause_text, task_instruction
 from ..schema import Sample, empty_answer
 from ..teacher import TeacherError
 
@@ -169,7 +169,7 @@ def _edit(seed, suggestion, agent, teacher, rulebook):
                 agent_id="RF-02",
                 label=label,
                 material=str(row.get("material") or seed.material),
-                instruction=str(row.get("instruction") or ""),
+                instruction=str(row.get("instruction") or "").strip() or task_instruction(task_code),
                 answer=values,
                 parent_id=seed.sample_id,
                 status="ready",

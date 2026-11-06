@@ -15,9 +15,12 @@
   "batch_docs": 5,
   "save_debug": false,
   "quota": {
-    "max_family_share": 0.5,
-    "max_per_task": 200,
+    "max_family_share": 0.45,
+    "max_per_task": 500,
     "min_per_task": 20
+  },
+  "clean": {
+    "conflict_prefer_labels": []
   },
   "teacher": {
     "api_key_env": "PRODUCTION_API_KEY",
