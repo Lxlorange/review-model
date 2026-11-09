@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
 """规则摘录、任务表和案例方向，供种子与细化提示词使用。"""
 
-import json
 import re
-import sys
 from pathlib import Path
 
 from .catalog import (
@@ -19,25 +17,8 @@ from .catalog import (
 
 _ANY_CLAUSE = re.compile(r"(?<![.\d])((?:\d{1,2})(?:\.\d+)+|[CD](?:\.\d+)+)")
 
-_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _load_skills_dir():
-    """技能目录优先取 config.json 的 paths.skills。"""
-    config_path = Path(__file__).resolve().parent / "config.json"
-    try:
-        value = (json.loads(config_path.read_text(encoding="utf-8")).get("paths") or {}).get("skills")
-        if value:
-            return _ROOT / value
-    except (OSError, json.JSONDecodeError):
-        pass
-    return Path(__file__).resolve().parent / "skills"
-
-
-_SKILLS_DIR = _load_skills_dir()
+_SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 _SKILL_CACHE = {}
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 
 def load_rulebook(path):
@@ -45,8 +26,6 @@ def load_rulebook(path):
     from .rulebook import load_gb11
 
     file_path = Path(path)
-    if not file_path.exists():
-        return None
     return load_gb11(file_path)
 
 
@@ -108,16 +87,12 @@ def skill_text(agent_id, limit=6000):
     chunks = []
     for name in names:
         path = _SKILLS_DIR / f"{name}.md"
-        if not path.exists():
-            continue
         if name not in _SKILL_CACHE:
             _SKILL_CACHE[name] = path.read_text(encoding="utf-8")
         text = _SKILL_CACHE[name].strip()
         if len(text) > per_skill:
             text = text[: per_skill - 20].rstrip() + "\n…（Skill 规则在此截断）"
         chunks.append(text)
-    if not chunks:
-        return "（没有读到对应的 Skill 文件，按任务表和国标条款判断）"
     return "\n\n".join(chunks)
 
 

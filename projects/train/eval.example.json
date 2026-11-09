@@ -2,11 +2,11 @@
   "example": true,
   "checkpoints": [
     {
-      "checkpoint": "data/runs/sft/train/checkpoints/checkpoint-1",
+      "checkpoint": "data/runs/sft/train_v2/checkpoints_v1/checkpoint-100",
       "thinking_leak_rate": 0,
       "protocol_ok": true,
       "field_complete_rate": 0.96,
-      "grounding_rate": 0.8,
+      "grounding_rate": 0.96,
       "by_family": {
         "规范性审查": {"score": 0.7},
         "语言表达": {"score": 0.6},

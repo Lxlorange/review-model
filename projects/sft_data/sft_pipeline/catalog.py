@@ -137,6 +137,7 @@ SKILL_FAMILY = {
     "12_tables": "内部一致性",
     "13_values_formulas": "规范性审查",
     "14_notes_examples_footnotes": "规范性审查",
+    "16_language_expression": "语言表达",
 }
 
 # 任务智能体 -> 现网 Skill，来源《审查任务与数据智能体目录》第 3 节。
@@ -152,9 +153,9 @@ SKILLS_OF_AGENT = {
     "N08": ["10_annexes"],
     "N09": ["11_figures", "12_tables", "13_values_formulas"],
     "N10": ["13_values_formulas"],
-    "L01": [],
+    "L01": ["16_language_expression"],
     "L02": ["06_terms_definitions"],
-    "L03": [],
+    "L03": ["16_language_expression"],
     "C01": ["01_essential_elements"],
     "C02": ["02_structure_numbering"],
     "C03": ["05_normative_references", "09_references_citations"],

@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def main():
     parser = argparse.ArgumentParser(description="标准审查 SFT 数据流水线")
-    parser.add_argument("--config", default="sft_pipeline/config.json")
     parser.add_argument("--resume", action="store_true", help="跳过已经生成的材料、种子、细化和验证")
     parser.add_argument("--max-docs", type=int, default=None, help="覆盖 config.max_docs；0 为全部")
     parser.add_argument("--max-samples", type=int, default=None, help="覆盖 verify.max_samples；0 为全部")
@@ -40,10 +39,7 @@ def main():
     )
     args = parser.parse_args()
     load_env(PROJECT_ROOT / ".env")
-    config_path = Path(args.config)
-    if not config_path.is_absolute():
-        config_path = PROJECT_ROOT / config_path
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config = json.loads((Path(__file__).resolve().parent / "config.json").read_text(encoding="utf-8"))
     if args.max_docs is not None:
         config["max_docs"] = args.max_docs
     if args.max_samples is not None:
@@ -80,8 +76,8 @@ def main():
         return
     log(f"分批：{len(all_pdfs)} 篇，共 {len(batches)} 批")
 
-    drafts = ingest.load_drafts(ROOT / paths["uploads"], max_drafts)
-    historical, skipped = load_historical(ROOT / paths["tasks"], drafts)
+    drafts = ingest.load_drafts(ROOT / paths["uploads"], max_drafts) if paths["uploads"] else []
+    historical, skipped = load_historical(ROOT / paths["tasks"], drafts) if paths["tasks"] else ([], {})
     write_jsonl(out / "drafts.jsonl", [item.to_dict() for item in drafts])
     write_jsonl(out / "historical_samples.jsonl", [item.to_dict() for item in historical])
     sources_by_id = {row.get("doc_id"): row for row in read_jsonl(out / "sources.jsonl") if row.get("doc_id")}
@@ -227,7 +223,9 @@ def _done_verify(path):
 
 def _clean(out, use_verified=True, quota=None, options=None):
     verified_path = out / "verified.jsonl"
-    if use_verified and verified_path.exists():
+    if use_verified:
+        if not verified_path.is_file():
+            raise FileNotFoundError(f"已启用验证，但没有验证结果：{verified_path}")
         samples = _samples(verified_path)
     else:
         samples = _samples(out / "seeds.jsonl") + _samples(out / "refined.jsonl") + _samples(out / "historical_samples.jsonl")

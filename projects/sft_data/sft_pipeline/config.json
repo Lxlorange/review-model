@@ -1,23 +1,23 @@
 {
   "paths": {
-    "standards": "data/inputs/standards",
-    "uploads": "data/inputs/prod_review/docs/train",
-    "tasks": "data/inputs/prod_review/tasks/messages",
-    "prod_review": "data/inputs/prod_review",
-    "manifest": "data/inputs/prod_review/manifest.jsonl",
+    "standards": "data/inputs/standards_gb2020",
+    "uploads": "",
+    "tasks": "",
     "rules": "projects/sft_data/sft_pipeline/rules/gb11_full.md",
-    "skills": "projects/sft_data/sft_pipeline/skills",
     "ocr_cache": "data/minerU",
-    "output": "data/runs/sft"
+    "output": "data/runs/sft/b_layer"
   },
   "max_docs": 0,
   "max_drafts": 0,
-  "batch_docs": 20,
+  "batch_docs": 5,
   "save_debug": false,
   "quota": {
-    "max_family_share": 0.5,
-    "max_per_task": 200,
+    "max_family_share": 0.45,
+    "max_per_task": 500,
     "min_per_task": 20
+  },
+  "clean": {
+    "conflict_prefer_labels": []
   },
   "teacher": {
     "api_key_env": "PRODUCTION_API_KEY",

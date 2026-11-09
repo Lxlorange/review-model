@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """MinerU 解析客户端：带 VL 的 vlm-engine，提交 -> 轮询 -> 取 markdown。
 
-参考 ref 里的 minerU_health.py，但不做并发测试；给 sft_pipeline 和命令行工具共用。
+供 sft_pipeline 和命令行工具共用。
 """
 
 import json
