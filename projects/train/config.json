@@ -1,11 +1,11 @@
 {
-  "clean_dir": "data/runs/sft/final_v2_repaired",
-  "run_dir": "data/runs/sft/train_v2",
+  "clean_dir": "data/runs/sft/final_v4",
+  "run_dir": "data/runs/sft/train_v4",
   "model_name_or_path": "",
   "template": "qwen3",
   "cutoff_len": 16384,
   "epochs": 3,
-  "learning_rate": 1e-4,
+  "learning_rate": 0.0001,
   "warmup_ratio": 0.03,
   "lora_rank": 32,
   "lora_alpha": 64,
@@ -19,5 +19,5 @@
   "metric_for_best_model": "eval_loss",
   "greater_is_better": false,
   "seed": 20261010,
-  "output_dir": "data/runs/sft/train_v2/checkpoints_v1"
+  "output_dir": "data/runs/sft/train_v4/checkpoints_v1"
 }

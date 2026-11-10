@@ -23,10 +23,12 @@ def resolve(path):
     return path if path.is_absolute() else ROOT / path
 
 
-def validate_config(config):
-    for key in ("clean_dir", "run_dir", "output_dir", "model_name_or_path", "template", "lora_target"):
+def validate_config(config, require_model=False):
+    for key in ("clean_dir", "run_dir", "output_dir", "template", "lora_target"):
         if not isinstance(config.get(key), str) or not config[key].strip():
             raise ValueError(f"训练配置缺少 {key}")
+    if require_model and not config.get("model_name_or_path", "").strip():
+        raise ValueError("训练前请在 projects/train/config.json 填写 model_name_or_path，并重新运行 prepare")
     for key in ("cutoff_len", "lora_rank", "lora_alpha", "gradient_accumulation_steps", "save_steps", "eval_steps", "save_total_limit", "seed"):
         if type(config.get(key)) is not int or config[key] <= 0:
             raise ValueError(f"训练配置 {key} 必须是正整数")
@@ -54,19 +56,27 @@ def prepare(config):
     run.mkdir(parents=True, exist_ok=True)
     info = write_dataset_info(clean)
     deepspeed = write_deepspeed(run / "ds_zero2.json")
-    yaml_path = write_sft_yaml(run / "sft.yaml", config, clean, deepspeed, ROOT)
     files = {split: clean / f"{split}.jsonl" for split in scans}
-    files.update({"dataset_info": info, "deepspeed": deepspeed, "sft_yaml": yaml_path})
+    files.update({"dataset_info": info, "deepspeed": deepspeed})
+    yaml_path = run / "sft.yaml"
+    if config.get("model_name_or_path", "").strip():
+        write_sft_yaml(yaml_path, config, clean, deepspeed, ROOT)
+        files["sft_yaml"] = yaml_path
+    else:
+        yaml_path.unlink(missing_ok=True)
     frozen = run / "freeze.json"
     frozen.write_text(json.dumps(manifest(scans, config, files), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"数据：train={scans['train'].summary['rows']} dev={scans['dev'].summary['rows']} test={scans['test'].summary['rows']}")
     print(f"冻结记录：{frozen}")
-    print(f"训练配置：{yaml_path}")
-    print("下一步：python -m projects.train train")
+    if "sft_yaml" in files:
+        print(f"训练配置：{yaml_path}")
+        print("下一步：python -m projects.train train")
+    else:
+        print("数据检查通过。填写 model_name_or_path 后重新运行 prepare，生成训练 YAML。")
 
 
 def train(config):
-    validate_config(config)
+    validate_config(config, require_model=True)
     run = resolve(config["run_dir"])
     verify_manifest(run / "freeze.json", config)
     env = os.environ.copy()
