@@ -1,6 +1,7 @@
 {
   "clean_dir": "data/runs/sft/final_v4",
   "run_dir": "data/runs/sft/train_v4",
+  "tokenizer_path": "data/tokenizer/qwen3.8-27b",
   "model_name_or_path": "",
   "template": "qwen3",
   "cutoff_len": 16384,

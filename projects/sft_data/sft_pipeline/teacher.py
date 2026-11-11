@@ -3,7 +3,7 @@
 
     .env:
       PRODUCTION_API_BASE=https:///gateway/v1
-      PRODUCTION_MODEL=zhjtdmx-dsv4.1f
+      PRODUCTION_MODEL=deepseek-v4.1-flash-1017
       PRODUCTION_API_KEY=...
       PRODUCTION_API_STYLE=responses   # 可选；不填时按域名自动判断
 """

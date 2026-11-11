@@ -103,7 +103,7 @@ def judge_profile():
         style = "responses" if ("" in base_url or base_url.endswith("/responses")) else "chat"
     return {
         "base_url": base_url,
-        "model": env_or("JUDGE_MODEL", "zhjtdmx-dsv4.1f"),
+        "model": env_or("JUDGE_MODEL", "deepseek-v4.1-flash-1017"),
         "api_key_env": "JUDGE_API_KEY",
         "api_style": style,
         "max_tokens": 2048,
