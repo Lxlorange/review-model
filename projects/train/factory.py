@@ -10,6 +10,7 @@ def write_dataset_info(clean_dir):
     current = {
         "standard_review_train": _entry("train.jsonl"),
         "standard_review_dev": _entry("dev.jsonl"),
+        "standard_review_test": _entry("test.jsonl"),
     }
     path.write_text(json.dumps(current, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
@@ -25,7 +26,7 @@ def write_deepspeed(dest):
         "zero_allow_untested_optimizer": True,
         "bf16": {"enabled": "auto"},
         "zero_optimization": {
-            "stage": 2,
+            "stage": 3,
             "allgather_partitions": True,
             "allgather_bucket_size": 5e8,
             "overlap_comm": False,
@@ -90,6 +91,7 @@ def write_sft_yaml(path, config, clean_dir, deepspeed_path, root):
         "output_dir": _posix(Path(root) / config["output_dir"]),
         "report_to": "none",
         "plot_loss": True,
+        "resume_from_checkpoint": config.get("resume_from_checkpoint"),
     }
     text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items()) + "\n"
     file_path = Path(path)
@@ -97,6 +99,30 @@ def write_sft_yaml(path, config, clean_dir, deepspeed_path, root):
     file_path.write_text(text, encoding="utf-8")
     return file_path
 
+def write_predict_yaml(path, config, clean_dir, root):
+    """生成用于 test 推理的 YAML 配置"""
+    payload = {
+        "model_name_or_path": config["model_name_or_path"],
+        "adapter_name_or_path": config["adapter_name_or_path"],
+        "trust_remote_code": True,
+        "stage": "sft",
+        "do_predict": True,
+        "finetuning_type": "lora",
+        "dataset_dir": _posix(clean_dir),
+        "dataset": "standard_review_test",
+        "template": config["template"],
+        "enable_thinking": False,
+        "cutoff_len": 16384, 
+        "per_device_eval_batch_size": config.get("predict_batch_size", 4),
+        "predict_with_generate": True,
+        "output_dir": _posix(Path(root) / config["predict_output_dir"]),
+    }
+    
+    text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items()) + "\n"
+    file_path = Path(path)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text(text, encoding="utf-8")
+    return file_path
 
 def _entry(file_name):
     return {
@@ -122,3 +148,4 @@ def _yaml_value(value):
 
 def _posix(path):
     return str(path).replace("\\", "/")
+

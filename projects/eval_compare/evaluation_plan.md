@@ -229,18 +229,18 @@ Diagnosis Validator    Correction Validator
 
 对每个错误，不要只保存一条“标准答案句子”，而应定义一个可接受修改集合：
 
-\[
+$$
 \mathcal{A}(x,r,C)=\{y\mid y\text{ 满足规则 }r\text{，且满足纠错约束 }C\}
-\]
+$$
 
 其中：
 
-- \(x\)：原始错误文本；
-- \(r\)：适用规则；
-- \(C\)：语义和业务约束；
-- \(y\)：模型提出的修改。
+- $x$：原始错误文本；
+- $r$：适用规则；
+- $C$：语义和业务约束；
+- $y$：模型提出的修改。
 
-只要 \(y\in\mathcal{A}(x,r,C)\)，就判为正确；不要求 \(y\) 与某条参考修改逐字相同。
+只要 $y\in\mathcal{A}(x,r,C)$，就判为正确；不要求 $y$ 与某条参考修改逐字相同。
 
 建议将约束拆成三组：
 
@@ -296,7 +296,7 @@ Diagnosis Validator    Correction Validator
 
 ### 6.2 一对一匹配，防止重复计数
 
-对每份文档，预测集合 \(P_i\) 与 Gold 集合 \(G_i\) 建立一对一匹配：
+对每份文档，预测集合 $P_i$ 与 Gold 集合 $G_i$ 建立一对一匹配：
 
 - 一个预测最多匹配一个 Gold；
 - 一个 Gold 最多被一个预测命中；
@@ -314,10 +314,10 @@ Diagnosis Validator    Correction Validator
 
 当预测与 Gold 的文本范围不完全一致时，可用区间 IoU 辅助定位：
 
-\[
+$$
 IoU=\frac{|Span_{pred}\cap Span_{gold}|}
 {|Span_{pred}\cup Span_{gold}|}
-\]
+$$
 
 建议先以“同一章节 + 原文摘录归一化匹配”作为基础。对具有字符偏移的文本，可设置 IoU 阈值（例如 0.5）作为初始规则，再通过人工检查校准。该阈值是工程初值，不是通用标准。跨章节、引用链或术语关联类问题，应允许 Gold 标注多个相关位置。
 
@@ -340,22 +340,22 @@ IoU=\frac{|Span_{pred}\cap Span_{gold}|}
 
 | 记号 | 定义 |
 |---|---|
-| \(N\) | 参与统计的文档数 |
-| \(G_i\) | 文档 \(i\) 的 Gold 错误集合；\(g_i=|G_i|\) |
-| \(P_i\) | 文档 \(i\) 的模型预测问题/修改建议集合；\(p_i=|P_i|\) |
-| \(L_i\) | 位置正确的预测数 |
-| \(S_i\) | 位置和 Skill / Dimension 均正确的预测数 |
-| \(D_i\) | 位置、Skill 和 Error Type 均正确的预测数，即严格诊断 TP |
-| \(M_i\) | 与真实 Gold 问题身份匹配的预测数，用于判断修改 |
-| \(A_i\) | 通过 Correction Specification 的修改数，\(0\le A_i\le M_i\) |
-| \(R_i\) / \(U_i\) | 分别为 FAIL 和 UNCERTAIN 修改数 |
-| \(w_j\) | Gold 错误 \(j\) 的业务严重程度权重，需在测试前固定 |
+| $N$ | 参与统计的文档数 |
+| $G_i$ | 文档 $i$ 的 Gold 错误集合；$g_i=|G_i|$ |
+| $P_i$ | 文档 $i$ 的模型预测问题/修改建议集合；$p_i=|P_i|$ |
+| $L_i$ | 位置正确的预测数 |
+| $S_i$ | 位置和 Skill / Dimension 均正确的预测数 |
+| $D_i$ | 位置、Skill 和 Error Type 均正确的预测数，即严格诊断 TP |
+| $M_i$ | 与真实 Gold 问题身份匹配的预测数，用于判断修改 |
+| $A_i$ | 通过 Correction Specification 的修改数，$0\le A_i\le M_i$ |
+| $R_i$ / $U_i$ | 分别为 FAIL 和 UNCERTAIN 修改数 |
+| $w_j$ | Gold 错误 $j$ 的业务严重程度权重，需在测试前固定 |
 
 在所有已匹配修改均完成三态判定时：
 
-\[
+$$
 M_i=A_i+R_i+U_i
-\]
+$$
 
 ### 7.2 诊断能力指标
 
@@ -363,53 +363,53 @@ M_i=A_i+R_i+U_i
 
 **Location Recall：**
 
-\[
+$$
 LR=\frac{\sum_i L_i}{\sum_i g_i}
-\]
+$$
 
 **Skill Recall：**
 
-\[
+$$
 SR=\frac{\sum_i S_i}{\sum_i g_i}
-\]
+$$
 
 **Diagnosis Recall：**
 
-\[
+$$
 DR=\frac{\sum_i D_i}{\sum_i g_i}
-\]
+$$
 
 **Diagnosis Precision：**
 
-\[
+$$
 DP=\frac{\sum_i D_i}{\sum_i p_i}
-\]
+$$
 
 **Diagnosis F1：**
 
-\[
+$$
 DF1=\frac{2\times DP\times DR}{DP+DR}
-\]
+$$
 
 当分母为 0 时，该项记为 N/A，不填 0。DP 的分母包含所有模型输出的问题项，包括错报和重复项。建议同时报告 Micro（汇总 TP / 汇总分母）与 Macro（先按 Skill 或文档算分再平均）结果。
 
 ### 7.3 文档级覆盖率：DMTR 与 DCR@τ
 
-论文使用 DMTR\(_k\)，衡量至少正确诊断 \(k\) 个 Gold 错误的文档比例。
+论文使用 DMTR$_k$，衡量至少正确诊断 $k$ 个 Gold 错误的文档比例。
 
-\[
+$$
 DMTR_k=\frac{1}{N_+}\sum_i I(D_i\ge k)
-\]
+$$
 
-其中 \(N_+\) 为含 Gold 错误的文档数，\(I(\cdot)\) 为指示函数。
+其中 $N_+$ 为含 Gold 错误的文档数，$I(\cdot)$ 为指示函数。
 
 当不同文档的 Gold 错误数量差异较大时，增加归一化完成率：
 
-\[
+$$
 DCR@\tau=\frac{1}{N_+}\sum_i I\left(\frac{D_i}{g_i}\ge\tau\right)
-\]
+$$
 
-建议报告 \(\tau=0.5、0.8、1.0\)，分别表示至少完成一半、80% 和全部严格诊断。对 \(g_i=0\) 的无错误文档，不计算 DCR，转入负样本指标。
+建议报告 $\tau=0.5、0.8、1.0$，分别表示至少完成一半、80% 和全部严格诊断。对 $g_i=0$ 的无错误文档，不计算 DCR，转入负样本指标。
 
 ### 7.4 论文原始 CMCS（诊断版）
 
@@ -417,48 +417,48 @@ GB/T-Bench 的 CMCS 将每份文档的诊断覆盖率、漏检惩罚和冗余预
 
 单文档 Recall：
 
-\[
+$$
 r_i=\frac{D_i}{g_i}
-\]
+$$
 
 单文档 Miss Rate：
 
-\[
+$$
 m_i=\frac{g_i-D_i}{g_i}=1-r_i
-\]
+$$
 
 冗余预测代理量：
 
-\[
+$$
 FP_i^{diag}=\max(p_i-D_i,0)
-\]
+$$
 
 噪声惩罚：
 
-\[
+$$
 Penalty_i^{diag}
 =1-\alpha\frac{FP_i^{diag}}{FP_i^{diag}+\beta}
-\]
+$$
 
 单文档 MCS：
 
-\[
+$$
 MCS_i=r_i\times \exp(-\lambda m_i)
-\]
+$$
 
 最终：
 
-\[
+$$
 CMCS=
 \frac{\sum_i[g_i\times MCS_i\times Penalty_i^{diag}]}
 {\sum_i g_i}
-\]
+$$
 
 论文实验设定：
 
-\[
+$$
 \lambda=1.0,\quad \alpha=0.15,\quad \beta=100.0
-\]
+$$
 
 其匹配键为 `(section_number, dimension, error_type)`，并通过多重集合匹配避免重复预测被重复计为正确。
 
@@ -468,56 +468,56 @@ CMCS=
 
 设：
 
-- \(A_i\)：与真实问题匹配且通过纠错契约的修改数；
-- \(p_i\)：模型输出的问题/修改建议总数；
-- \(g_i\)：Gold 错误总数；
-- \(M_i\)：与真实问题匹配的预测总数。
+- $A_i$：与真实问题匹配且通过纠错契约的修改数；
+- $p_i$：模型输出的问题/修改建议总数；
+- $g_i$：Gold 错误总数；
+- $M_i$：与真实问题匹配的预测总数。
 
 **Correction Precision（CP）：**
 
-\[
+$$
 CP=\frac{\sum_i A_i}{\sum_i p_i}
-\]
+$$
 
 模型提出的所有修改建议中，有多少条最终被验证为可接受。未命中 Gold 的错误建议、重复建议、针对真实问题但修改失败的建议均不会计入分子。
 
 **Correction Recall / Corrected Coverage（CR / CC）：**
 
-\[
+$$
 CC=CR=\frac{\sum_i A_i}{\sum_i g_i}
-\]
+$$
 
 所有真实问题中，有多少最终被模型正确修复。这是最直观的整体纠错成功覆盖率。
 
 **Correction F1：**
 
-\[
+$$
 CF1=\frac{2\times CP\times CC}{CP+CC}
-\]
+$$
 
 **Conditional Acceptance Rate（CAR）：**
 
-\[
+$$
 CAR=\frac{\sum_i A_i}{\sum_i M_i}
-\]
+$$
 
 在模型确实针对真实问题提出修改的前提下，修改建议有多少可接受。CAR 用于隔离“改法写得对不对”；CP 则同时惩罚错误报告、重复建议和坏修改。
 
 **Repair Failure Rate（RFR）：**
 
-\[
+$$
 RFR=\frac{\sum_i R_i}{\sum_i A_i+\sum_i R_i}
-\]
+$$
 
 只在已能明确判为 PASS 或 FAIL 的修改中计算；UNCERTAIN 单独报告。
 
 **Uncertain Rate：**
 
-\[
+$$
 UR=\frac{\sum_i U_i}{\sum_i M_i}
-\]
+$$
 
-若预测命中了真实问题但没有给出修改建议，按 FAIL 计入 \(R_i\)，不可因缺字段而跳过。
+若预测命中了真实问题但没有给出修改建议，按 FAIL 计入 $R_i$，不可因缺字段而跳过。
 
 在一对一匹配和每个问题只有一条主要建议的前提下，CC 近似等于 Issue Recall × CAR；使用同一 Repair Match 集合时可精确分解。严格 Diagnosis Recall 与该分解可能不同，因为分类错误但修改本身正确的情况可以有 Repair Match、没有 Diagnosis Match。
 
@@ -527,32 +527,32 @@ UR=\frac{\sum_i U_i}{\sum_i M_i}
 
 修复覆盖率：
 
-\[
+$$
 r_i^R=\frac{A_i}{g_i}
-\]
+$$
 
 修复漏改率：
 
-\[
+$$
 m_i^R=1-r_i^R
-\]
+$$
 
 修复冗余代理量：
 
-\[
+$$
 FP_i^R=\max(p_i-A_i,0)
-\]
+$$
 
 修复噪声惩罚：
 
-\[
+$$
 Penalty_i^R=
 1-\alpha_R\frac{FP_i^R}{FP_i^R+\beta_R}
-\]
+$$
 
 Repair-CMCS：
 
-\[
+$$
 R\text{-}CMCS=
 \frac{
 \sum_i[
@@ -562,13 +562,13 @@ g_i\times r_i^R\times
 }{
 \sum_i g_i
 }
-\]
+$$
 
-主分析中 \(A_i\) 只计 PASS；UNCERTAIN 不计入保守下界，同时报告将 UNCERTAIN 计入的上界。
+主分析中 $A_i$ 只计 PASS；UNCERTAIN 不计入保守下界，同时报告将 UNCERTAIN 计入的上界。
 
 建议将 R-CMCS 作为补充综合指标，主结论仍以 CP、CC、CF1、CAR 和误报率为准。
 
-不建议机械照搬原论文 \(\alpha=0.15,\beta=100\)。原参数中的 \(\beta=100\) 对每份文档只有少量修改建议的业务场景可能产生很弱的误报惩罚。应根据业务风险在 Dev 集上预先设定 \(\alpha_R,\beta_R\)，锁定后再计算 Test，并进行参数敏感性分析。
+不建议机械照搬原论文 $\alpha=0.15,\beta=100$。原参数中的 $\beta=100$ 对每份文档只有少量修改建议的业务场景可能产生很弱的误报惩罚。应根据业务风险在 Dev 集上预先设定 $\alpha_R,\beta_R$，锁定后再计算 Test，并进行参数敏感性分析。
 
 若模型一次输出多个备选修改，应把一条主建议作为主评分对象，备选建议另行记录，防止多写方案虚增命中或误报。
 
@@ -576,66 +576,66 @@ g_i\times r_i^R\times
 
 **Document False Alarm Rate（DFAR）：**
 
-\[
+$$
 DFAR=
 \frac{\text{含至少 1 条不成立问题报告的无错误文档数}}
 {\text{无错误文档总数}}
-\]
+$$
 
 **False Findings per 1,000 clauses（FFK）：**
 
-\[
+$$
 FFK=
 1000\times
 \frac{\text{无依据问题报告数}}
 {\text{被评估条款总数}}
-\]
+$$
 
 **Unnecessary Edit Rate（UER）：**
 
-\[
+$$
 UER=
 \frac{\text{无错误单元中被模型建议修改的单元数}}
 {\text{无错误单元总数}}
-\]
+$$
 
-D3 负样本必须单独报告以上指标。正样本文档中未命中的问题已通过 Recall / CC 体现；负样本文档用于测量系统是否会凭空挑错。不要把 \(g_i=0\) 的文档放入 CMCS 分母。
+D3 负样本必须单独报告以上指标。正样本文档中未命中的问题已通过 Recall / CC 体现；负样本文档用于测量系统是否会凭空挑错。不要把 $g_i=0$ 的文档放入 CMCS 分母。
 
 ### 7.8 修改副作用指标
 
 **Meaning Preservation Rate（MPR）：**
 
-\[
+$$
 MPR=
 \frac{\text{满足所有 must\_preserve 约束的修改数}}
 {\text{已判定修改数}}
-\]
+$$
 
 **Rule Compliance Rate（RCR）：**
 
-\[
+$$
 RCR=
 \frac{\text{满足所有硬性规范约束的修改数}}
 {\text{已判定修改数}}
-\]
+$$
 
 **New Defect Rate（NDR）：**
 
-\[
+$$
 NDR=
 \frac{\text{修改后新增且被验证的规则违例数}}
 {\text{已修改文档数}}
-\]
+$$
 
 也可按每 1,000 条修改条款报告。
 
 **Collateral Edit Rate（CER）：**
 
-\[
+$$
 CER=
 \frac{\text{目标范围外且无必要依据的改动跨度数}}
 {\text{全部改动跨度数}}
-\]
+$$
 
 对于只输出“问题 + 修改建议”而不生成整份修订文档的场景，NDR / CER 可以作为抽样或补充指标；对于生成完整修订稿的场景，建议列为必测项。
 
@@ -643,16 +643,16 @@ CER=
 
 **Weighted Corrected Coverage（WCC）：**
 
-\[
+$$
 WCC=
 \frac{
 \sum_j w_j\times I(\text{Gold}_j\text{ 被正确修复})
 }{
 \sum_j w_j
 }
-\]
+$$
 
-其中 \(w_j\) 为事先定义的严重程度权重。权重必须由业务方在查看模型对比结果之前确定，不能为了让某个模型得分更好而事后调整。若严重程度标注不可靠，则只报告未加权指标。
+其中 $w_j$ 为事先定义的严重程度权重。权重必须由业务方在查看模型对比结果之前确定，不能为了让某个模型得分更好而事后调整。若严重程度标注不可靠，则只报告未加权指标。
 
 ### 7.10 系统运行指标（非纠错主指标）
 
@@ -701,10 +701,10 @@ WCC=
 
 对同一测试文档分别运行 Base 和 SFT，采用配对比较。报告差值：
 
-\[
+$$
 \Delta_{metric}
 =Metric(zjsc\text{-}gb)-Metric(Base\ Qwen3.8)
-\]
+$$
 
 建议以“文档”为重采样单位进行 Cluster Bootstrap（例如 1,000 次重采样），计算差值的 95% 置信区间。同一文档内的多个错误不是独立样本。
 
@@ -973,7 +973,7 @@ WCC=
 | C | 不一致 | FAIL（扩大适用范围） | 不计入正确修复 |
 | D | 不确定 | UNCERTAIN（缺乏技术依据） | 不计入保守下界，报告不确定率 |
 
-如果某文档 \(g_i=1\)，模型只输出 A，则 \(p_i=1,D_i=1,A_i=1\)。它在诊断 Precision / Recall 和纠错 Precision / Recall 上均可获得满分。
+如果某文档 $g_i=1$，模型只输出 A，则 $p_i=1,D_i=1,A_i=1$。它在诊断 Precision / Recall 和纠错 Precision / Recall 上均可获得满分。
 
 如果输出 A 与 B 两条重复建议，即使两者都可接受，也只能有一条与该 Gold 一对一匹配；另一条按重复/冗余预测处理。
 

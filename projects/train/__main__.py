@@ -45,6 +45,10 @@ def validate_config(config, require_model=False):
         raise ValueError("当前训练流水线只支持按 eval_loss 选择最佳模型")
     if config["save_steps"] % config["eval_steps"] != 0 and config["load_best_model_at_end"]:
         raise ValueError("选择最佳模型时，save_steps 必须是 eval_steps 的整数倍")
+    if "adapter_name_or_path" in config and not isinstance(config["adapter_name_or_path"], str):
+        raise ValueError("adapter_name_or_path 必须是字符串")
+    if "predict_output_dir" in config and not isinstance(config["predict_output_dir"], str):
+        raise ValueError("predict_output_dir 必须是字符串")
 
 
 def prepare(config):
@@ -81,6 +85,7 @@ def train(config):
     verify_manifest(run / "freeze.json", config)
     env = os.environ.copy()
     env["FORCE_TORCHRUN"] = "1"
+    env["CUDA_VISIBLE_DEVICES"] = "4,5,6,7"
     subprocess.run(["llamafactory-cli", "train", str(run / "sft.yaml")], check=True, env=env, cwd=ROOT)
 
 
@@ -98,10 +103,22 @@ def select(config, eval_path):
     print(f"选择结果：{dest}")
     print(f"交付检查点：{winner['checkpoint']}")
 
-
+def predict(config):
+    validate_config(config)
+    clean = resolve(config["clean_dir"])
+    run = resolve(config["run_dir"])
+    
+    yaml_path = run / "predict.yaml"
+    write_predict_yaml(yaml_path, config, clean, ROOT)
+    print(f"推理配置已生成：{yaml_path}")
+    
+    env = os.environ.copy()
+    env["FORCE_TORCHRUN"] = "1"
+    subprocess.run(["llamafactory-cli", "train", str(yaml_path)], check=True, env=env, cwd=ROOT)
+    
 def main():
     parser = argparse.ArgumentParser(description="Qwen3.8-27B LoRA 训练")
-    parser.add_argument("stage", choices=("prepare", "train", "select"))
+    parser.add_argument("stage", choices=("prepare", "train", "select", "predict"))
     parser.add_argument("--config", default=str(CONFIG_PATH), help="默认 projects/train/config.json")
     parser.add_argument("--eval", help="select 的评测表，默认 run_dir/eval.json")
     args = parser.parse_args()
@@ -110,9 +127,12 @@ def main():
         prepare(config)
     elif args.stage == "train":
         train(config)
+    elif args.stage == "predict":
+        predict(config)
     else:
         select(config, args.eval)
 
 
 if __name__ == "__main__":
     main()
+
