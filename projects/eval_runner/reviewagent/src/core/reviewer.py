@@ -21,39 +21,6 @@ from core import skill_store
 from infrastructure.otel_tracer import get_tracer
 
 
-try:
-    _THINKING_OFF_BODY = json.loads(os.environ.get(
-        "REVIEW_THINKING_OFF_BODY",
-        '{"chat_template_kwargs": {"enable_thinking": false}}',
-    ))
-except json.JSONDecodeError:
-    _THINKING_OFF_BODY = {}
-
-
-def _create_json(client, model, messages, seed, max_tokens):
-    """空正文时关思考重试一次。"""
-    response = client.chat.completions.create(
-        model=model, messages=messages, temperature=0, seed=seed, max_tokens=max_tokens,
-    )
-    content = response.choices[0].message.content if response.choices else None
-    if content and str(content).strip():
-        return response, content
-    if _THINKING_OFF_BODY:
-        try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=messages + [{"role": "user", "content": "不要思考，直接输出 JSON 对象。"}],
-                temperature=0,
-                seed=seed,
-                max_tokens=max_tokens,
-                extra_body=_THINKING_OFF_BODY,
-            )
-            content = response.choices[0].message.content if response.choices else None
-        except Exception:
-            pass
-    return response, content
-
-
 def _load_skill_rule(skill_used: str) -> str:
     """根据 skill_used 名称加载 skill 文件的 GB/T 1.1 审查规则。"""
     if not skill_used:
@@ -174,11 +141,11 @@ def review_finding_single(finding: dict, doc_content: str, key_index: int = 0, s
 
     try:
         actual_seed = seed if seed is not None else 42
-        response, content = _create_json(
-            client, model, messages, actual_seed,
-            int(os.environ.get("REVIEW_FINDING_MAX_TOKENS", "4096")),
+        response = client.chat.completions.create(
+            model=model, messages=messages, temperature=0, seed=actual_seed,
+            response_format={"type": "json_object"},
         )
-        content = content or ""
+        content = response.choices[0].message.content
         try:
             result = json.loads(content)
         except json.JSONDecodeError:
@@ -285,11 +252,11 @@ def review_finding_with_vl(finding: dict, doc_content: str, key_index: int = 0, 
 
     try:
         actual_seed = seed if seed is not None else 42
-        response, content = _create_json(
-            client, model, messages, actual_seed,
-            int(os.environ.get("REVIEW_FINDING_MAX_TOKENS", "4096")),
+        response = client.chat.completions.create(
+            model=model, messages=messages, temperature=0, seed=actual_seed,
+            response_format={"type": "json_object"},
         )
-        content = content or ""
+        content = response.choices[0].message.content
         try:
             result = json.loads(content)
         except json.JSONDecodeError:

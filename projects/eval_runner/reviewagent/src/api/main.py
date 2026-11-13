@@ -26,7 +26,6 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import trace
 from core.tools import (
     session_create,
     session_save_content,
@@ -49,18 +48,17 @@ from infrastructure.docx_parser import read_document
 from infrastructure.otel_tracer import Tracer, init_tracer, get_tracer, set_tracer, messages_to_otlp_json, assistant_output_to_otlp_json
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = Path(os.environ.get("DATA_DIR", "/var/data/reviewagent"))
-INPUT_DIR = DATA_DIR / "input"
-REPORTS_DIR = DATA_DIR / "reports"
-SESSIONS_DIR = DATA_DIR / "sessions"
-TASKS_DIR = DATA_DIR / "tasks"
+INPUT_DIR = PROJECT_ROOT / "input"
+REPORTS_DIR = PROJECT_ROOT / "reports"
+SESSIONS_DIR = PROJECT_ROOT / "sessions"
+TASKS_DIR = PROJECT_ROOT / "tasks"
 SKILLS_DIR = PROJECT_ROOT / "skills"
 
 for d in [INPUT_DIR, REPORTS_DIR, SESSIONS_DIR, TASKS_DIR]:
     d.mkdir(exist_ok=True)
 
 try:
-    GIT_COMMIT = os.popen("git rev-parse --short HEAD").read().strip() or "unknown"
+    GIT_COMMIT = os.popen("git rev-parse --short HEAD 2>/dev/null").read().strip() or "unknown"
 except Exception:
     GIT_COMMIT = "unknown"
 
@@ -1375,8 +1373,7 @@ def _review_findings(findings: list, doc_content: str, job_id: str, doc_path: st
     _review_with_vl = _wrap_with_tracer(review_finding_with_vl)
 
     # Stage 1: 复查 agent 逐条独立复核（并行）
-    # 并发压到 2：一次十几路请求会直接撞上硅基流动的 RPM 限流
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=10) as executor:
         future_to_idx = {}
         for i, f in enumerate(findings):
             count = f.get("multi_run_count", 1)
@@ -1392,11 +1389,8 @@ def _review_findings(findings: list, doc_content: str, job_id: str, doc_path: st
             f = findings[i]
             try:
                 result = future.result()
-                rc = result.get("review_confidence") or ""
-                # 复核失败（unknown）时保留子代理自己给的置信度，不要一律抹掉。
-                if not (rc == "unknown" and f.get("review_confidence")):
-                    f["review_confidence"] = rc or "unknown"
-                f["review_note"] = result.get("review_note", "") or f.get("review_note", "")
+                f["review_confidence"] = result.get("review_confidence", "unknown")
+                f["review_note"] = result.get("review_note", "")
                 f["evidence"] = result.get("evidence", "")
                 f["needs_vl"] = result.get("needs_vl", False)
             except Exception as e:
@@ -1461,7 +1455,7 @@ def _review_findings(findings: list, doc_content: str, job_id: str, doc_path: st
     return findings, _review_vl_usage
 
 
-def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1, run_idx: int = 0, heartbeat_callback=None, trajectory: 'TrajectoryRecorder' = None, _otel_tracer: 'Tracer' = None, doc_path: str = None) -> list:
+def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1, run_idx: int = 0, heartbeat_callback=None, trajectory: 'TrajectoryRecorder' = None, _otel_tracer: 'Tracer' = None) -> list:
     """运行单次 agent 审查并提取 findings。
 
     Returns:
@@ -1469,10 +1463,8 @@ def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1
     """
     from core.agent import agent_loop
     from core.trajectory import TrajectoryRecorder
-    from core.tools import set_current_doc_path
     if _otel_tracer:
         set_tracer(_otel_tracer)
-    set_current_doc_path(doc_path)
     seed = 42
     key_index = _assign_key_index()
 
@@ -1488,15 +1480,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
     if num_runs is None:
         num_runs = settings.default_num_runs
     from core.agent import agent_loop, SYSTEM_PROMPT
-
-    # 逐次模型调用的 trace，写入 {DATA_DIR}/traces/{job_id}.jsonl
-    trace.start_trace(
-        job_id,
-        settings.data_dir,
-        file_name=file_name,
-        model=os.environ.get("MODEL_NAME"),
-        base_url=os.environ.get("API_BASE_URL"),
-    )
 
     # OTel: 初始化 tracer，整个任务共享一个 traceId
     otel_tracer = init_tracer(service_name="standard-review-agent")
@@ -1545,15 +1528,13 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
         messages_template = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": (
-                f"请审查以下标准化文件，执行全量 14 个审查 skill（必备要素、章条结构、标准名称、范围、规范性引用、术语定义、正文要素、条款类型、引用提示、附录、图、表、数值公式、注释示例；15 编排格式已禁用），"
+                f"请审查以下标准化文件，执行全量 15 个审查 skill（必备要素、章条结构、标准名称、范围、规范性引用、术语定义、正文要素、条款类型、引用提示、附录、图、表、数值公式、注释示例、格式排版），"
                 f"依据 GB/T 1.1-2020 进行多维并行审查，交叉验证，生成包含问题清单和修改建议的审查报告。\n"
                 f"文件路径：{upload_path}\n文件名称：{file_name}{doc_note}\n\n"
                 f"注意：这是服务端 API 调用，session 和 task 已由系统创建，文档已上传。"
                 f"请跳过 session_create、task_create 等基础设施步骤，直接审查。"
                 f"其余能力不变——你仍然可以加载 skill、调用 subagent、交叉验证、保存报告。"
-                f"请执行全量 14 个 skill。{layout_context}"
-                f"\n\n【上下文约束】不要用 read_file 读取全文；直接 run_subagents_parallel(doc_path=\"{upload_path}\", ...)，"
-                f"原文由代码交给子代理。问题清单用 read_findings 读取，不要用 read_file 读 findings JSON。"
+                f"请执行全量 15 个 skill。{layout_context}"
             )},
         ]
 
@@ -1590,7 +1571,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                         _heartbeat,
                         run_traj,
                         otel_tracer,
-                        str(upload_path),
                     )] = i
 
                 all_runs_findings = []
@@ -1632,9 +1612,7 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                     logger.warning("保存第 %d 轮轨迹失败: %s", i, e)
         else:
             from core.trajectory import TrajectoryRecorder
-            from core.tools import set_current_doc_path
             key_index = _assign_key_index()
-            set_current_doc_path(str(upload_path))
             traj = TrajectoryRecorder(session_id=job_id, model=os.environ.get("MODEL_NAME"), auto_save=True)
             agent_loop(messages_template, verbose=False, heartbeat_callback=_heartbeat, key_index=key_index, seed=42, trajectory=traj, _otel_tracer=otel_tracer)
             traj.mark_ended()
@@ -1791,7 +1769,7 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                         return (2,)
 
                 def _build_findings_section(items: list) -> str:
-                    CONFIDENCE_ICON = {"high": "🟢", "medium": "🟡", "low": "🔴", "unknown": "⚪"}
+                    CONFIDENCE_ICON = {"high": "🟢", "low": "🔴", "unknown": "⚪"}
                     sorted_items = sorted(items, key=_sort_key)
                     if not sorted_items:
                         return "## 详细问题清单\n\n审查通过，未发现问题。\n"
@@ -1821,18 +1799,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                         ] + vl_lines)
                     return "\n".join(parts) + "\n"
 
-                def _sync_counts(text: str, items: list) -> str:
-                    total = len(items)
-                    high = sum(1 for f in items if f.get("review_confidence") == "high")
-                    medium = sum(1 for f in items if f.get("review_confidence") == "medium")
-                    text = re.sub(r"共发现\s*\*{0,2}\d+\s*项?\*{0,2}\s*问题?", f"共发现 {total} 个问题", text)
-                    text = re.sub(r"存在\s*\*\*\d+\s*项\*\*", f"存在 **{total} 项**", text)
-                    text = re.sub(r"\*\*\d+\s*项严重\*\*", f"**{high} 项严重**", text)
-                    text = re.sub(r"\*\*\d+\s*项一般\*\*", f"**{medium} 项一般**", text)
-                    text = re.sub(r"严重（🔴）：\d+\s*项", f"严重（🔴）：{high} 项", text)
-                    text = re.sub(r"一般（🟡）：\d+\s*项", f"一般（🟡）：{medium} 项", text)
-                    return text
-
                 m_h = re.search(r'\n(#{2,3})[ \t]*\S*?问题清单\S*?[ \t]*\n', report_text)
                 if m_h:
                     h_pos = m_h.start() + 1
@@ -1846,7 +1812,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
                         end = len(report_text)
                     report_text = report_text[:h_pos] + _build_findings_section(findings) + report_text[end:]
 
-                report_text = _sync_counts(report_text, findings)
                 report_path.write_text(report_text, encoding="utf-8")
 
         # OTel: 导出 traces.json
@@ -1912,8 +1877,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, doc
             created_at=_now(),
             updated_at=_now(),
         )
-    finally:
-        trace.finish_trace()
 
 
 @app.post("/api/v1/external/review/submit", status_code=202)

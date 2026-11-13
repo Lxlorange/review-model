@@ -19,7 +19,6 @@ import base64
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,32 +48,19 @@ def _find_pdftoppm() -> str:
 
 
 def _find_libreoffice() -> str:
-    """优先用 .env 里的 LIBREOFFICE_PATH。文件存在就直接用，不再跑 --version。"""
-    configured = os.environ.get("LIBREOFFICE_PATH", "").strip().strip('"')
     candidates = [
-        configured,
-        "soffice",
-        "soffice.com",
-        "soffice.exe",
         "libreoffice",
-        r"C:\Program Files\LibreOffice\program\soffice.com",
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.com",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
         "/usr/bin/libreoffice",
         "/usr/local/bin/libreoffice",
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+        "/Applications/LibreOffice.app/Contents/MacOS/soffice.exe",
     ]
-    seen = set()
-    for candidate in candidates:
-        if not candidate or candidate in seen:
+    for c in candidates:
+        try:
+            subprocess.run([c, "--version"], capture_output=True, timeout=5)
+            return c
+        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
             continue
-        seen.add(candidate)
-        if Path(candidate).is_file():
-            return str(Path(candidate))
-        found = shutil.which(candidate)
-        if found:
-            return found
     return None
 
 
@@ -83,20 +69,8 @@ def _docx_to_pdf(docx_path: str, output_dir: str) -> str:
     if not lo:
         raise RuntimeError("LibreOffice not found. Cannot convert docx to PDF.")
 
-    profile = Path(output_dir) / "lo_profile"
-    profile.mkdir(parents=True, exist_ok=True)
     r = subprocess.run(
-        [
-            lo,
-            f"-env:UserInstallation={profile.resolve().as_uri()}",
-            "--headless",
-            "--norestore",
-            "--convert-to",
-            "pdf",
-            "--outdir",
-            output_dir,
-            docx_path,
-        ],
+        [lo, "--headless", "--convert-to", "pdf", "--outdir", output_dir, docx_path],
         capture_output=True, text=True, timeout=300,
     )
     if r.returncode != 0:
@@ -263,7 +237,7 @@ def verify_page(doc_path: str, question: str, page: int = 0, model: str = None):
     vl_base = os.environ.get("VL_API_BASE_URL") or os.environ.get("API_BASE_URL", "")
     vl_keys_env = os.environ.get("VL_API_KEYS", "")
     vl_api_keys = [k.strip() for k in vl_keys_env.split(",") if k.strip()] if vl_keys_env else None
-    client = LightAIClient(base_url=vl_base, api_keys=vl_api_keys, trace_kind="vision")
+    client = LightAIClient(base_url=vl_base, api_keys=vl_api_keys)
 
     messages = [
         {

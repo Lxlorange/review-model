@@ -52,11 +52,6 @@ def _get_project_root() -> Path:
     return Path(__file__).resolve().parent.parent.parent
 
 
-def _sessions_dir() -> Path:
-    data_dir = os.environ.get("DATA_DIR")
-    return (Path(data_dir) / "sessions") if data_dir else (_get_project_root() / "sessions")
-
-
 SESSION_ID_KEYWORDS = ["session_id", "id"]
 
 
@@ -369,7 +364,7 @@ class TrajectoryRecorder:
         if self._filepath:
             return self._filepath
         if self.session_id:
-            d = Path(base_dir) if base_dir else _sessions_dir()
+            d = Path(base_dir) if base_dir else (_get_project_root() / "sessions")
             d.mkdir(parents=True, exist_ok=True)
             import uuid as _uuid
             suffix = _uuid.uuid4().hex[:8]
@@ -381,7 +376,7 @@ class TrajectoryRecorder:
         if not self.auto_save or not self.session_id:
             return
         if self._filepath is None and self.session_id:
-            sessions_dir = _sessions_dir()
+            sessions_dir = _get_project_root() / "sessions"
             sessions_dir.mkdir(exist_ok=True)
             self._filepath = str(sessions_dir / f"{self.session_id}_trajectory.json")
         if self._filepath:
@@ -397,7 +392,7 @@ class TrajectoryRecorder:
     def save(self, filepath: str = None) -> Optional[str]:
         self.mark_ended()
         if filepath is None and self.session_id:
-            sessions_dir = _sessions_dir()
+            sessions_dir = _get_project_root() / "sessions"
             sessions_dir.mkdir(exist_ok=True)
             filepath = str(sessions_dir / f"{self.session_id}_trajectory.json")
         elif filepath is None:
