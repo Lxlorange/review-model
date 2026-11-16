@@ -1,1 +1,1 @@
-"""Three-model benchmark for standards review."""
+"""GT-aligned Base and LoRA evaluation."""

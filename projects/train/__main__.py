@@ -121,10 +121,10 @@ def predict(config):
 
 
 def test_vllm(config):
-    """Keep the original `python -m projects.train test` entry point."""
-    from .evaluate import run_evaluation
+    """Compatibility entry point for the shared benchmark configuration."""
+    from .evaluate import main as evaluate_main
 
-    run_evaluation(config)
+    evaluate_main()
 
 
 def main():

@@ -1,87 +1,16 @@
 {
-  "version": "pilot_v1",
-  "paths": {
-    "test": "data/runs/sft/final_v4/test.jsonl",
-    "train": "data/runs/sft/final_v4/train.jsonl",
-    "dev": "data/runs/sft/final_v4/dev.jsonl",
-    "documents": "data/inputs/prod_review/clean/splits/accept.jsonl",
-    "output": "data/runs/benchmark",
-    "agent_source": "projects/eval_runner/reviewagent"
-  },
-  "selection": {
-    "seed": 20261113,
-    "l1_target": 150,
-    "l1_max_per_job": 4,
-    "l2_target": 12,
-    "exclude_doc_ids": [],
-    "exclude_series_keys": []
-  },
-  "inference": {
-    "request_gap_seconds": 0.0,
-    "models": {
-      "base": {
-        "api_style": "chat",
-        "base_url": "http://127.0.0.1:8001/v1",
-        "model": "Qwen3.8-27B",
-        "api_key_env": "BENCHMARK_BASE_API_KEY",
-        "max_output_tokens": 4096,
-        "temperature": 0,
-        "timeout_seconds": 600,
-        "extra_body": {"chat_template_kwargs": {"enable_thinking": false}},
-        "extra_headers": {}
-      },
-      "sft": {
-        "api_style": "chat",
-        "base_url": "http://127.0.0.1:8002/v1",
-        "model": "Qwen3.8-27B-LoRA",
-        "api_key_env": "BENCHMARK_SFT_API_KEY",
-        "max_output_tokens": 4096,
-        "temperature": 0,
-        "timeout_seconds": 600,
-        "extra_body": {"chat_template_kwargs": {"enable_thinking": false}},
-        "extra_headers": {}
-      },
-      "dsv4f": {
-        "api_style": "responses",
-        "base_url": "https:///gateway/v1",
-        "model": "deepseek-v4.1-flash-1017",
-        "api_key_env": "BENCHMARK_DSV4F_API_KEY",
-        "max_output_tokens": 4096,
-        "temperature": 0,
-        "timeout_seconds": 600,
-        "extra_body": {},
-        "extra_headers": {}
-      }
-    }
-  },
-  "agent": {
-    "enabled": true,
-    "num_runs": 1,
-    "max_output_tokens": 16384,
-    "context_tokens": 65536,
-    "reserve_tokens": 2048,
-    "timeout_seconds": 600,
-    "environment": {
-      "SUBAGENT_CONCURRENCY": "2",
-      "SUBAGENT_MAX_TOKENS": "16384",
-      "SUBAGENT_DOC_CHARS": "32000"
-    }
-  },
-  "metrics": {
-    "lambda": 1.0,
-    "alpha": 0.15,
-    "beta": 100.0,
-    "repair_lambda": 1.0,
-    "repair_alpha": 0.15,
-    "repair_beta": 100.0,
-    "dmtr_k": [1, 2, 3],
-    "dcr_tau": [0.5, 0.8, 1.0],
-    "bootstrap_resamples": 1000,
-    "bootstrap_seed": 20261113
-  },
-  "pricing_per_million_tokens": {
-    "base": {"input": null, "output": null, "agent_total": null},
-    "sft": {"input": null, "output": null, "agent_total": null},
-    "dsv4f": {"input": null, "output": null, "agent_total": null}
-  }
+  "test_file": "/data//review-sft/data/inputs/test.jsonl",
+  "output_dir": "/data//review-sft/data/runs/benchmark",
+  "model_name_or_path": "/data//models/Qwen3.8-27B",
+  "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-700",
+  "gpu_ids": [0],
+  "max_model_len": 32768,
+  "max_output_tokens": 2048,
+  "gpu_memory_utilization": 0.85,
+  "judge_api_base": "https:///gateway/v1",
+  "judge_model": "deepseek-v4.1-flash-1017",
+  "judge_max_output_tokens": 8192,
+  "judge_request_interval_s": 1.0,
+  "judge_max_retries": 4,
+  "judge_timeout_s": 180
 }
