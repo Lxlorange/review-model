@@ -25,6 +25,6 @@
   "predict_output_dir": "/data//review-sft/data/runs/test_predictions",
   "eval_gpu_ids": [0],
   "eval_max_model_len": 32768,
-  "eval_max_output_tokens": 2048,
+  "eval_max_output_tokens": 8192,
   "eval_gpu_memory_utilization": 0.85
 }

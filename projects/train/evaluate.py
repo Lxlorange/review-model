@@ -10,6 +10,7 @@ import gc
 import json
 import math
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ def token_ids(tokenizer: Any, messages: list[dict[str, str]], *, generation: boo
         messages, tokenize=True, add_generation_prompt=generation,
         enable_thinking=False,
     )
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         value = value["input_ids"]
     if hasattr(value, "tolist"):
         value = value.tolist()
@@ -188,7 +189,9 @@ def main() -> None:
     if manifest.exists():
         old = json.loads(manifest.read_text(encoding="utf-8"))
         if old.get("run_id") != run_id:
-            raise ValueError("输出目录已有另一套 test/模型/adapter 结果；请更换 output_dir")
+            if any(output_dir.glob("*.jsonl")):
+                raise ValueError("输出目录已有另一套 test/模型/adapter 结果；请更换 output_dir")
+            write_json(manifest, {"run_id": run_id, "config": config})
     else:
         if any(output_dir.glob("*.jsonl")):
             raise ValueError("输出目录已有未标记的 JSONL；请更换 output_dir")
@@ -198,6 +201,16 @@ def main() -> None:
     tokenizer = AutoTokenizer.from_pretrained(config["model_name_or_path"], trust_remote_code=True)
     prepare(rows, tokenizer)
     max_len = int(config["max_model_len"])
+    max_output = int(config["max_output_tokens"])
+    long_gt = sum(
+        len(row["full_ids"]) - len(row["prompt_ids"]) > max_output
+        for row in rows
+    )
+    if long_gt:
+        print(
+            f"提示：{long_gt} 条 GT 答案超过 eval_max_output_tokens={max_output}；"
+            "可在 projects/train/config.json 调大该值。", flush=True,
+        )
     model = AutoModelForCausalLM.from_pretrained(
         config["model_name_or_path"], trust_remote_code=True,
         torch_dtype=torch.bfloat16, device_map="auto", low_cpu_mem_usage=True,
@@ -220,12 +233,12 @@ def main() -> None:
     print("Base generation", flush=True)
     base_generated = generation_stage(
         engine, rows, output_dir / "generation_base.jsonl", max_len,
-        int(config["max_output_tokens"]),
+        max_output,
     )
     print("LoRA generation", flush=True)
     lora_generated = generation_stage(
         engine, rows, output_dir / "generation_lora.jsonl", max_len,
-        int(config["max_output_tokens"]),
+        max_output,
         LoRARequest("review-lora", 1, str(adapter)),
     )
     del engine

@@ -3,7 +3,7 @@
   "output_dir": "/data//review-sft/data/runs/benchmark",
   "judge_api_base": "https:///gateway/v1",
   "judge_model": "deepseek-v4.1-flash-1017",
-  "judge_max_output_tokens": 8192,
+  "judge_max_output_tokens": 16384,
   "judge_request_interval_s": 1.0,
   "judge_max_retries": 4,
   "judge_timeout_s": 180

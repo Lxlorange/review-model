@@ -5,8 +5,8 @@
 ## 配置
 
 1. 在 `projects/train/config.json` 核对 `model_name_or_path` 和 `adapter_name_or_path`。adapter 已按本次决定设为 `checkpoint-700`，运行前确认该目录存在。
-2. 在同一文件中将 `eval_gpu_ids` 设为本次空闲卡号，例如 `[3]`。单卡先试；如果模型或 32k KV cache 放不下，可设 `[2,3]`，vLLM 将按两卡 tensor parallel 运行。多卡不代表本代码会把样本拆到多张卡独立并行；loss 阶段使用 Transformers 的自动设备映射。更换 GPU 卡号不改变结果目录的 run ID。`eval_max_model_len`、`eval_max_output_tokens` 和 `eval_gpu_memory_utilization` 也在该文件中。
-3. 在 `projects/benchmark/config.json` 核对 `test_file` 和 `output_dir`；裁判 API 地址及模型也在这里。`cp projects/benchmark/.env.example projects/benchmark/.env` 后填写 `DS_V4_API_KEY`。裁判网关为 `https:///gateway/v1/responses`，请求带浏览器风格请求头；不需要 GPU。
+2. 在同一文件中将 `eval_gpu_ids` 设为本次空闲卡号，例如 `[3]`。单卡先试；如果模型或 32k KV cache 放不下，可设 `[2,3]`，vLLM 将按两卡 tensor parallel 运行。多卡不代表本代码会把样本拆到多张卡独立并行；loss 阶段使用 Transformers 的自动设备映射。更换 GPU 卡号不改变结果目录的 run ID。`eval_max_model_len`、`eval_max_output_tokens` 和 `eval_gpu_memory_utilization` 也在该文件中。生成上限现为 8192 token；若 GT 答案超过此值，程序会在加载模型前提示。
+3. 在 `projects/benchmark/config.json` 核对 `test_file` 和 `output_dir`；裁判 API 地址及模型也在这里。`judge_max_output_tokens` 现为 16384，用于给裁判推理和 JSON 结论留空间；若网关仍返回长度不足，会记录为裁判失败。`cp projects/benchmark/.env.example projects/benchmark/.env` 后填写 `DS_V4_API_KEY`。裁判网关为 `https:///gateway/v1/responses`，请求带浏览器风格请求头；不需要 GPU。
 
 ## 运行
 
