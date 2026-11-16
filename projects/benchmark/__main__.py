@@ -75,7 +75,7 @@ def evaluate_model(
         if item["sample_id"] != rows[index]["sample_id"]:
             raise ValueError(f"{progress}: 第 {index + 1} 行 sample_id 不匹配")
         if item.get("judge_id") != judge.judge_id:
-            raise ValueError(f"{progress}: 裁判配置已改变；请更换 output_dir 或删除旧裁判进度文件")
+            raise ValueError(f"{progress}: 裁判配置已改变；请指定另一次运行或删除旧裁判进度文件")
     for index in range(len(existing), len(rows)):
         row, result = rows[index], generated[index]
         if row["sample_id"] != result["sample_id"]:
@@ -155,11 +155,24 @@ def stratify(rows: list[dict[str, Any]], field: str) -> dict[str, Any]:
 
 def main() -> None:
     config = settings()
-    output_dir = Path(config["output_dir"])
-    run_id = fingerprint(config)
+    selected = config.get("prediction_run_dir")
+    if not selected:
+        raise ValueError("请在 projects/benchmark/config.json 手动填写 prediction_run_dir")
+    output_dir = Path(selected)
+    if not output_dir.is_absolute() or not output_dir.is_dir():
+        raise ValueError(f"prediction_run_dir 必须是已存在的绝对路径: {output_dir}")
     manifest = output_dir / "manifest.json"
-    if not manifest.exists() or json.loads(manifest.read_text(encoding="utf-8")).get("run_id") != run_id:
-        raise ValueError("train.evaluate 的 manifest 缺失或与当前配置不一致")
+    if not manifest.exists():
+        raise ValueError("指定目录缺少 train.evaluate 的 manifest.json")
+    run_state = json.loads(manifest.read_text(encoding="utf-8"))
+    if run_state.get("status") != "complete":
+        raise ValueError("指定运行尚未完成；请等待 train.evaluate 完成")
+    run_config = run_state.get("config")
+    if not isinstance(run_config, dict) or Path(config["test_file"]).resolve() != Path(run_config["test_file"]).resolve():
+        raise ValueError("benchmark 的 test_file 与指定运行的 test_file 不一致")
+    run_id = run_state.get("run_id")
+    if fingerprint(run_config) != run_id:
+        raise ValueError("指定运行的 test 文件内容或运行配置已改变")
     rows = load_test(Path(config["test_file"]))
     generated = {}
     for name in ("base", "lora"):
@@ -174,7 +187,7 @@ def main() -> None:
     paired = [i for i in range(len(rows)) if base[i]["judge_status"] == lora[i]["judge_status"] == "ok"]
     report = {
         "run_id": run_id, "test_file": config["test_file"],
-        "adapter_name_or_path": config["adapter_name_or_path"],
+        "adapter_name_or_path": run_config["adapter_name_or_path"],
         "judge_model": config["judge_model"],
         "base": summary(base), "lora": summary(lora),
         "paired_judged": len(paired),

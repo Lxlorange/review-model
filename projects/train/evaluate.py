@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from projects.benchmark.common import (
-    append_jsonl, fingerprint, load_test, read_jsonl, settings, write_json,
+    append_jsonl, fingerprint, load_test, prediction_run_dir, read_jsonl, settings, write_json,
 )
 
 
@@ -102,7 +102,8 @@ def loss_stage(
 
 def generation_stage(
     engine: Any, rows: list[dict[str, Any]], path: Path,
-    max_len: int, max_output: int, lora_request: Any = None,
+    max_len: int, max_output: int, published_path: Path, run_id: str,
+    lora_request: Any = None,
 ) -> list[dict[str, Any]]:
     from vllm import SamplingParams
 
@@ -140,7 +141,35 @@ def generation_stage(
                     "generation_status": "oom", "prompt_tokens": prompt_len,
                     "completion_tokens": 0, "finish_reason": None}
 
-    return stage(path, rows, compute)
+    existing = read_jsonl(path)
+    published = read_jsonl(published_path)
+    if len(existing) > len(rows) or len(published) > len(existing):
+        raise ValueError(f"{path}: 生成进度与已发布预测行数不一致")
+    for index, item in enumerate(existing):
+        if item.get("sample_id") != rows[index]["sample_id"]:
+            raise ValueError(f"{path}: 第 {index + 1} 行 sample_id 不匹配")
+    for index, item in enumerate(published):
+        if item.get("sample_id") != rows[index]["sample_id"] or item.get("run_id") != run_id:
+            raise ValueError(f"{published_path}: 第 {index + 1} 行与本次运行不匹配")
+    for index, row in enumerate(rows):
+        if index < len(existing):
+            result = existing[index]
+        else:
+            result = {"sample_id": row["sample_id"], **compute(row)}
+            append_jsonl(path, result)
+            existing.append(result)
+        if index >= len(published):
+            provisional = {
+                "run_id": run_id, "sample_id": row["sample_id"],
+                "source_line": row["source_line"], "meta": row["meta"],
+                "loss": None, "loss_status": "pending",
+                **{key: value for key, value in result.items() if key != "sample_id"},
+            }
+            append_jsonl(published_path, provisional)
+            published.append(provisional)
+        if (index + 1) % 100 == 0:
+            print(f"{published_path.name}: {index + 1}/{len(rows)}", flush=True)
+    return existing
 
 
 def merge(
@@ -149,7 +178,8 @@ def merge(
 ) -> None:
     if len(rows) != len(losses) or len(rows) != len(generations):
         raise ValueError("评估阶段没有覆盖全部 test 样本")
-    with path.open("w", encoding="utf-8") as handle:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
         for row, loss, generated in zip(rows, losses, generations, strict=True):
             if row["sample_id"] != loss["sample_id"] or row["sample_id"] != generated["sample_id"]:
                 raise ValueError("loss 和生成输出的 sample_id 未对齐")
@@ -158,6 +188,7 @@ def merge(
                       **{k: v for k, v in loss.items() if k != "sample_id"},
                       **{k: v for k, v in generated.items() if k != "sample_id"}}
             handle.write(json.dumps(result, ensure_ascii=False) + "\n")
+    temporary.replace(path)
 
 
 def main() -> None:
@@ -183,19 +214,17 @@ def main() -> None:
         raise FileNotFoundError(f"LoRA checkpoint 不存在: {adapter}")
     test_file = Path(config["test_file"])
     run_id = fingerprint(config)
-    output_dir = Path(config["output_dir"])
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = prediction_run_dir(config)
+    print(f"本次输出目录: {output_dir}", flush=True)
     manifest = output_dir / "manifest.json"
     if manifest.exists():
         old = json.loads(manifest.read_text(encoding="utf-8"))
         if old.get("run_id") != run_id:
-            if any(output_dir.glob("*.jsonl")):
-                raise ValueError("输出目录已有另一套 test/模型/adapter 结果；请更换 output_dir")
-            write_json(manifest, {"run_id": run_id, "config": config})
+            raise ValueError("续跑目录的 test/模型/adapter 与当前配置不一致")
     else:
         if any(output_dir.glob("*.jsonl")):
-            raise ValueError("输出目录已有未标记的 JSONL；请更换 output_dir")
-        write_json(manifest, {"run_id": run_id, "config": config})
+            raise ValueError("续跑目录已有未标记的 JSONL；请检查 eval_resume_run_dir")
+    write_json(manifest, {"run_id": run_id, "status": "running", "config": config})
 
     rows = load_test(test_file)
     tokenizer = AutoTokenizer.from_pretrained(config["model_name_or_path"], trust_remote_code=True)
@@ -211,11 +240,31 @@ def main() -> None:
             f"提示：{long_gt} 条 GT 答案超过 eval_max_output_tokens={max_output}；"
             "可在 projects/train/config.json 调大该值。", flush=True,
         )
+    engine = LLM(
+        model=config["model_name_or_path"], trust_remote_code=True,
+        max_model_len=max_len, gpu_memory_utilization=float(config["gpu_memory_utilization"]),
+        max_num_seqs=1, tensor_parallel_size=len(gpu_ids),
+        enable_lora=True, max_lora_rank=8, enforce_eager=True,
+    )
+    print(f"Base generation: {len(rows)} samples", flush=True)
+    base_generated = generation_stage(
+        engine, rows, output_dir / "generation_base.jsonl", max_len,
+        max_output, output_dir / "test_base.jsonl", run_id,
+    )
+    print("LoRA generation", flush=True)
+    lora_generated = generation_stage(
+        engine, rows, output_dir / "generation_lora.jsonl", max_len,
+        max_output, output_dir / "test_lora.jsonl", run_id,
+        LoRARequest("review-lora", 1, str(adapter)),
+    )
+    del engine
+    gc.collect()
+    torch.cuda.empty_cache()
     model = AutoModelForCausalLM.from_pretrained(
         config["model_name_or_path"], trust_remote_code=True,
         torch_dtype=torch.bfloat16, device_map="auto", low_cpu_mem_usage=True,
     )
-    print(f"Base GT loss: {len(rows)} samples", flush=True)
+    print("Base GT loss", flush=True)
     base_loss = loss_stage(model, rows, output_dir / "loss_base.jsonl", max_len)
     model = PeftModel.from_pretrained(model, str(adapter), is_trainable=False)
     print("LoRA GT loss", flush=True)
@@ -223,29 +272,9 @@ def main() -> None:
     del model
     gc.collect()
     torch.cuda.empty_cache()
-
-    engine = LLM(
-        model=config["model_name_or_path"], trust_remote_code=True,
-        max_model_len=max_len, gpu_memory_utilization=float(config["gpu_memory_utilization"]),
-        max_num_seqs=1, tensor_parallel_size=len(gpu_ids),
-        enable_lora=True, max_lora_rank=8, enforce_eager=True,
-    )
-    print("Base generation", flush=True)
-    base_generated = generation_stage(
-        engine, rows, output_dir / "generation_base.jsonl", max_len,
-        max_output,
-    )
-    print("LoRA generation", flush=True)
-    lora_generated = generation_stage(
-        engine, rows, output_dir / "generation_lora.jsonl", max_len,
-        max_output,
-        LoRARequest("review-lora", 1, str(adapter)),
-    )
-    del engine
-    gc.collect()
-    torch.cuda.empty_cache()
     merge(rows, base_loss, base_generated, output_dir / "test_base.jsonl", run_id)
     merge(rows, lora_loss, lora_generated, output_dir / "test_lora.jsonl", run_id)
+    write_json(manifest, {"run_id": run_id, "status": "complete", "config": config})
     print(f"完成: {output_dir / 'test_base.jsonl'}; {output_dir / 'test_lora.jsonl'}")
 
 

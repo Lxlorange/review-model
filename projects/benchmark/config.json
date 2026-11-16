@@ -1,6 +1,6 @@
 {
   "test_file": "/data//review-sft/data/inputs/test.jsonl",
-  "output_dir": "/data//review-sft/data/runs/benchmark",
+  "prediction_run_dir": null,
   "judge_api_base": "https:///gateway/v1",
   "judge_model": "deepseek-v4.1-flash-1017",
   "judge_max_output_tokens": 16384,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,14 +23,38 @@ def settings() -> dict[str, Any]:
         "max_model_len": train.get("eval_max_model_len"),
         "max_output_tokens": train.get("eval_max_output_tokens"),
         "gpu_memory_utilization": train.get("eval_gpu_memory_utilization"),
+        "output_root": train.get("predict_output_dir"),
+        "resume_run_dir": train.get("eval_resume_run_dir"),
     })
-    for key in ("test_file", "output_dir", "model_name_or_path", "adapter_name_or_path"):
+    for key in ("test_file", "output_root", "model_name_or_path", "adapter_name_or_path"):
         if not config.get(key):
             raise ValueError(f"train/config.json 或 benchmark/config.json 缺少 {key}")
     for key in ("max_model_len", "max_output_tokens", "gpu_memory_utilization"):
         if config.get(key) is None:
             raise ValueError(f"train/config.json 缺少 eval_{key}")
     return config
+
+
+def prediction_run_dir(config: dict[str, Any]) -> Path:
+    """Create a fresh timestamped run, or explicitly resume one."""
+    root = Path(config["output_root"]).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    resume = config.get("resume_run_dir")
+    if resume:
+        path = Path(resume).resolve()
+        if path.parent != root or not path.is_dir():
+            raise ValueError("eval_resume_run_dir 必须是 predict_output_dir 下已有的运行目录")
+        return path
+    stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%y%m%d%H%M")
+    for number in range(1, 1000):
+        name = f"pred_{stamp}" if number == 1 else f"pred_{stamp}_{number:02d}"
+        path = root / name
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
+    raise RuntimeError(f"同一分钟内运行目录过多: {root}")
 
 
 def read_env(name: str) -> str:
