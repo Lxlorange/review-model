@@ -1,11 +1,12 @@
 {
   "default_profile": "qwen",
-  "split": "data/inputs/prod_review/splits/train_306.jsonl",
+  "split": "data/inputs/review/accept_standard.jsonl",
   "limit": 0,
   "workers": 1,
   "num_runs": 1,
   "context_tokens": 65536,
   "reserve_tokens": 2048,
+  "benchmark_export_root": "data/runs/benchmark_l2/accept_standard",
   "profiles": {
     "qwen": {
       "model_id": "qwen3.8-27b",
@@ -15,16 +16,30 @@
       "max_tokens": 16384,
       "timeout": 600,
       "out": "data/runs/eval/qwen",
+      "benchmark_role": "base",
       "extra_body": {}
     },
-    "production": {
-      "model_id": "production",
-      "base_url": "https://api.deepseek.com",
-      "model": "deepseek-chat",
-      "api_key_env": "PRODUCTION_API_KEY",
+    "lora": {
+      "model_id": "qwen3.8-27b-lora",
+      "base_url": null,
+      "model": null,
+      "api_key_env": "REVIEW_LLM_API_KEY",
       "max_tokens": 16384,
       "timeout": 600,
-      "out": "data/runs/eval/production",
+      "out": "data/runs/eval/lora",
+      "benchmark_role": "lora",
+      "extra_body": {}
+    },
+    "dsv4f": {
+      "model_id": "dsv4f",
+      "base_url": "https:///gateway/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "api_key_env": "DS_V4_API_KEY",
+      "api_style": "responses",
+      "max_tokens": 16384,
+      "timeout": 600,
+      "out": "data/runs/eval/dsv4f",
+      "benchmark_role": "dsv4f",
       "extra_body": {}
     }
   }

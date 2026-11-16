@@ -28,7 +28,7 @@
     "started_at": "...",
     "ended_at": "...",
     "model": "<MODEL_NAME>",
-    "document": "xxx.docx",
+    "document": "xxx.txt",
     "stats": { ... },
     "trajectory": [ ... ]
   }
@@ -155,26 +155,11 @@ class TrajectoryRecorder:
         self._started_at = datetime.now().isoformat()
         self._ended_at: Optional[str] = None
         self._pending_actions: dict = {}  # tool_call_id → step_index
-        self.vl_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         self.sub_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def _tag_step(self, step: dict):
         if self.run_index is not None:
             step["run_index"] = self.run_index
-
-    def record_vl_usage(self, usage: dict):
-        """记录 VL（视觉语言模型）的 token 消耗。
-        
-        LLM 调用通过 record_assistant 自动记录 usage，但 VL 模型调用
-        （verify_doc_page 等）需要手动调用此方法记录。
-        
-        Args:
-            usage: token 消耗 {prompt_tokens, completion_tokens, total_tokens}
-        """
-        if usage:
-            for k in self.vl_usage:
-                self.vl_usage[k] = self.vl_usage.get(k, 0) + usage.get(k, 0)
-            self._auto_save()
 
     def record_sub_usage(self, usage: dict):
         """记录子 Agent / reviewer / 辅助工具的 LLM token 消耗。
@@ -355,7 +340,6 @@ class TrajectoryRecorder:
             "stats": stats,
             "total_usage": total_usage,
             "llm_usage": total_usage,
-            "vl_usage": self.vl_usage,
             "sub_usage": self.sub_usage,
             "trajectory": self.steps,
         }
@@ -426,10 +410,6 @@ class TrajectoryRecorder:
             if isinstance(loaded_sub, dict):
                 for k in self.sub_usage:
                     self.sub_usage[k] = loaded_sub.get(k, 0)
-            loaded_vl = data.get("vl_usage")
-            if isinstance(loaded_vl, dict):
-                for k in self.vl_usage:
-                    self.vl_usage[k] = loaded_vl.get(k, 0)
             return True
         except Exception:
             return False
@@ -443,15 +423,13 @@ class TrajectoryRecorder:
         merged._started_at = min(self._started_at, other._started_at) if self._started_at and other._started_at else (self._started_at or other._started_at)
         merged.steps = self.steps + other.steps
         merged._step_counter = len(merged.steps)
-        for k in self.vl_usage:
-            merged.vl_usage[k] = self.vl_usage.get(k, 0) + other.vl_usage.get(k, 0)
         for k in self.sub_usage:
             merged.sub_usage[k] = self.sub_usage.get(k, 0) + other.sub_usage.get(k, 0)
         return merged
 
     @property
     def total_usage(self) -> dict:
-        """LLM token 消耗（主 Agent + 子 Agent/工具调用，不含 VL 模型）"""
+        """LLM token 消耗（主 Agent 与子 Agent/工具调用）。"""
         u = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         for s in self.steps:
             step_u = s.get("usage")
@@ -461,17 +439,6 @@ class TrajectoryRecorder:
         for k in u:
             u[k] = u.get(k, 0) + self.sub_usage.get(k, 0)
         return u
-
-    @property
-    def all_usage(self) -> dict:
-        """总 token 消耗（LLM + VL）"""
-        llm = self.total_usage
-        vl = self.vl_usage
-        return {
-            "prompt_tokens": llm.get("prompt_tokens", 0) + vl.get("prompt_tokens", 0),
-            "completion_tokens": llm.get("completion_tokens", 0) + vl.get("completion_tokens", 0),
-            "total_tokens": llm.get("total_tokens", 0) + vl.get("total_tokens", 0),
-        }
 
     @property
     def total_duration_ms(self) -> int:

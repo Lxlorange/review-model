@@ -92,20 +92,8 @@ def read_file(path: str) -> str:
         return f"Error: File not found: {path}"
     
     try:
-        if p.suffix == ".pdf":
-            try:
-                import pdfplumber
-                lines = []
-                with pdfplumber.open(str(p)) as pdf:
-                    for i, page in enumerate(pdf.pages[:50]):
-                        text = page.extract_text() or ""
-                        if text.strip():
-                            lines.append(f"--- Page {i+1} ---")
-                            lines.append(text)
-                result = "\n".join(lines)
-                return result[:100000] if result else "(empty pdf)"
-            except ImportError:
-                return "Error: pdfplumber not installed"
+        if p.suffix.lower() in {".pdf", ".doc", ".docx"}:
+            return "Error: this benchmark accepts text files only"
         
         content = p.read_text(encoding="utf-8")
         return content[:100000] if content else "(empty file)"
@@ -226,8 +214,11 @@ def call_agent(
             "role": "system", 
             "content": (
                 "You are a GB/T 1.1 standard review specialist.\n"
+                "This benchmark has only extracted TXT. Report a finding only when the TXT directly proves it. "
+                "Do not report visual layout, font, image, table-cell, superscript, or missing punctuation issues requiring the source PDF/Word.\n"
                 "Output your review results as a JSON array.\n"
-                'Each finding must have: chapter, original_text, original_text_verbatim, problem, suggestion, skill_used, rule_ref.\n'
+                'Each finding must have: chapter, original_text, original_text_verbatim, problem, suggestion, skill_used, error_type, rule_ref.\n'
+                '  - "error_type": a concise name for the concrete defect category. Do not use a skill name or rule_ref as the error type.\n'
                 '  - "original_text": the EXACT verbatim text from the document (direct quote) that triggered this finding. This will be shown in the report as "问题原文". Must be a verbatim fragment from the document, NOT a description or summary. If the problem is about something missing, quote the surrounding text where it should have appeared.\n'
                 '  - "original_text_verbatim": same as original_text (redundant, kept for backward compatibility). Also a direct quote from the document.\n'
                 '  - "rule_ref": the specific rule in the skill that this finding is based on. Must be a direct quote or paraphrase of the rule from the "可审查的内容" list.\n'
@@ -250,6 +241,7 @@ def call_agent(
                 '"problem": "...", '
                 '"suggestion": "...", '
                 f'"skill_used": "{skill_tag}", '
+                '"error_type": "来源标注格式错误", '
                 '"rule_ref": "来源标注格式是否正确"}]'
                 "\nIf no issues found, return empty array: []\n"
                 "Your findings must be thorough. Return [] only if you are certain there are no issues.\n"
@@ -571,76 +563,18 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     
     # 优先从文件读取（推荐方式：避免 AI 生成带超长 doc_content 的 JSON）
     if doc_path:
+        p = Path(doc_path)
+        if p.suffix.lower() != ".txt":
+            return json.dumps({"status": "error", "error": "TXT input required"})
         try:
-            src_dir = Path(__file__).resolve().parent.parent
-            if str(src_dir) not in sys.path:
-                sys.path.insert(0, str(src_dir))
-            
-            p = Path(doc_path)
-            if p.suffix.lower() in (".docx",):
-                from infrastructure.docx_parser import read_docx
-                content_to_use = read_docx(str(p))
-            elif p.suffix.lower() in (".doc",):
-                from infrastructure.docx_parser import read_doc
-                content_to_use = read_doc(str(p))
-            elif p.suffix.lower() in (".txt",):
-                try:
-                    content_to_use = p.read_text(encoding="utf-8")
-                except UnicodeDecodeError:
-                    try:
-                        content_to_use = p.read_text(encoding="gbk")
-                    except UnicodeDecodeError:
-                        content_to_use = p.read_text(encoding="latin-1")
-            elif p.suffix.lower() in (".pdf",):
-                try:
-                    import pdfplumber
-                    lines = []
-                    with pdfplumber.open(str(p)) as pdf:
-                        for page in pdf.pages:
-                            text = page.extract_text() or ""
-                            if text.strip():
-                                lines.append(text)
-                    content_to_use = "\n".join(lines)
-                except ImportError:
-                    try:
-                        import PyPDF2
-                        with open(str(p), "rb") as f:
-                            reader = PyPDF2.PdfReader(f)
-                            lines = [page.extract_text() or "" for page in reader.pages]
-                        content_to_use = "\n".join(lines)
-                    except ImportError:
-                        return json.dumps({
-                            "status": "error",
-                            "error": "Cannot read PDF: install pdfplumber or PyPDF2. Use .docx path for best results."
-                        })
-                except Exception as e:
-                    return json.dumps({
-                        "status": "error",
-                        "error": f"Failed to read PDF: {e}. Use .docx path for best results."
-                    })
-            if content_to_use:
-                print(f"[run_subagents_parallel] Read doc from path ({len(content_to_use)} chars)")
-        except Exception as e:
-            print(f"[Warning] Failed to read doc from path: {e}")
-    
-    # 回退到 inline doc_content
+            content_to_use = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            return json.dumps({"status": "error", "error": str(exc)})
+
     if content_to_use is None and doc_content:
         content_to_use = doc_content
         if len(doc_content) > 5000:
             print(f"[run_subagents_parallel] Using inline doc_content ({len(doc_content)} chars, consider using doc_path instead)")
-    
-    # 如果 inline content 超长且未提供 doc_path，自动保存为临时文件供后续读取
-    if content_to_use is None and doc_content and len(doc_content) > 10000:
-        try:
-            import uuid as _uuid
-            import tempfile as _tmp
-            temp_path = Path(_tmp.mkdtemp()) / f"subagent_{_uuid.uuid4().hex}.txt"
-            temp_path.write_text(doc_content, encoding="utf-8")
-            doc_path = str(temp_path)
-            # 重新读取（实际上 content_to_use 已经有了，存着备用）
-            print(f"[run_subagents_parallel] Saved long inline doc to temp file: {temp_path}")
-        except Exception as e:
-            print(f"[Warning] Failed to save temp doc: {e}")
     
     results = [None] * len(subagents)
     errors = []
@@ -1172,7 +1106,7 @@ HELPER_TOOLS = [
         "type": "function",
         "function": {
             "name": "review_finding",
-            "description": "Review findings to assign review_confidence (high/low). Supports BATCH: pass the findings file path from run_subagents_parallel summary — all findings are processed in PARALLEL. Returns enriched findings with review_confidence, review_note, evidence, needs_vl. REQUIRED for all findings before generating final report.",
+            "description": "Review findings against TXT evidence. Supports BATCH: pass the findings file path from run_subagents_parallel summary. Returns review_confidence, review_note and evidence.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1228,7 +1162,7 @@ HELPER_TOOLS = [
                 "type": "object",
                 "properties": {
                     "document_name": {"type": "string", "description": "Document name (e.g. '21-105 城市公共汽电车企业运营成本测算规范')"},
-                    "doc_path": {"type": "string", "description": "Full path to document (e.g. 'input/21-105 城市公共汽电车企业运营成本测算规范-审定稿.docx')"},
+                    "doc_path": {"type": "string", "description": "Path to an existing UTF-8 TXT file"},
                 },
             },
         },
@@ -1374,37 +1308,6 @@ HELPER_TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "verify_doc_page",
-            "description": "Use multimodal VL model to visually verify a document page. Call this when txt extraction may have lost tables, formulas, figures, cover info, paragraph numbering, termination lines, etc. The tool converts the docx/doc/pdf page to an image and asks the VL model your question. IMPORTANT: Page 0 = cover/first page. Requires LibreOffice for pages > 0 on docx/doc files (fallback to qlmanage for cover only on macOS). PDF files work directly via pdftoppm.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "doc_path": {"type": "string", "description": "Path to the document file (.docx, .doc, or .pdf)"},
-                    "question": {"type": "string", "description": "Your verification question, e.g. 'Does the cover have ICS and CCS numbers?' or 'What are the column headers in the table on page 5?'"},
-                    "page": {"type": "integer", "description": "Page number (0 = cover/first page, 1 = second page, etc.)"},
-                },
-                "required": ["doc_path", "question"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "verify_findings_with_layout",
-            "description": "Use PyMuPDF layout data (deterministic, not AI predicted) to cross-validate findings for false positives caused by txt extraction losing heading numbers. Call this AFTER collecting all subagent findings but BEFORE generating the final report. Pass findings_path from run_subagents_parallel summary. The tool extracts heading numbers from the PDF layout, then uses AI to judge which findings are about 'missing heading numbers' that actually exist in the document.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "doc_path": {"type": "string", "description": "Path to the original document file (.docx, .doc, or .pdf)"},
-                    "findings_path": {"type": "string", "description": "Path to findings JSON file from run_subagents_parallel summary"},
-                },
-                "required": ["doc_path", "findings_path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "extract_findings_from_report",
             "description": "Convert the human-readable review report into structured JSON findings. Call this AFTER generating the final report but BEFORE saving it. Pass the report_path (file written by write_file) — the tool reads the report and extracts all findings as a structured JSON array. Each finding includes chapter, problem, suggestion, original_text, skill_used. The tool uses AI to understand the report content and assemble clean JSON.",
             "parameters": {
@@ -1471,41 +1374,6 @@ HELPER_TOOLS = [
 ALL_TOOLS = BASE_TOOLS + HELPER_TOOLS
 
 
-def verify_doc_page(doc_path: str, question: str, page: int = 0) -> str:
-    """用多模态模型查看文档原始页面的视觉内容。
-
-    当 txt 提取可能丢失封面信息、编号、表、图、公式、终结线等内容时，
-    使用此工具查看文档的原始页面图片来验证。
-
-    AI 自行判断何时调用：
-    - 封面 ICS/CCS 号不确定时
-    - 段落编号 vs 实际编号不一致时
-    - 表格/公式/图片内容在 txt 中丢失时
-    - 终结线等视觉元素需要确认时
-
-    参数:
-    - doc_path: 文档路径（.docx, .doc, .pdf）
-    - question: 验证问题，如 "封面是否有 ICS 号和 CCS 号？", "第 5 页的表头各列是什么？"
-    - page: 页码（0=封面/第1页）
-
-    返回: 多模态模型的文字回答
-    """
-    try:
-        from core.doc_verifier import verify_page as _verify
-        from core.trajectory import get_thread_trajectory
-        result = _verify(doc_path, question, page)
-        if isinstance(result, tuple):
-            content, vl_usage = result
-            if vl_usage:
-                traj = get_thread_trajectory()
-                if traj:
-                    traj.record_vl_usage(vl_usage)
-            return content
-        return result
-    except Exception as e:
-        return f"Error: {e}"
-
-
 def _safe_parse_json(raw: str, default=None):
     """安全解析 AI 生成的 JSON，支持多层容灾恢复。
     
@@ -1560,84 +1428,6 @@ def _load_findings_from_path(path: str):
     except Exception as e:
         logger.warning("读取 findings_path %s 失败: %s", path, e)
     return []
-
-
-def verify_findings_with_layout(doc_path: str, findings_json: str = "", findings_path: str = "") -> str:
-    """用 PyMuPDF 布局数据交叉验证 findings，AI 自行判断哪些是 txt 丢编号导致的误报。
-
-    Args:
-        doc_path: 原始文档路径
-        findings_json: findings 列表的 JSON 字符串（backward compatible）
-        findings_path: findings JSON 文件路径（RECOMMENDED，来自 run_subagents_parallel summary）
-
-    Returns:
-        调整后的 findings JSON 字符串
-    """
-    findings = _load_findings_from_path(findings_path)
-    if not findings:
-        findings = _safe_parse_json(findings_json, default=None)
-    if not isinstance(findings, list) or not findings:
-        return findings_json
-
-    try:
-        from core.doc_verifier import extract_layout_pymupdf
-        layout_data = extract_layout_pymupdf(doc_path)
-        if not layout_data or "pages" not in layout_data:
-            return findings_json
-
-        heading_texts = []
-        for page in layout_data["pages"]:
-            for tb in page.get("text_blocks", []):
-                if tb.get("is_heading"):
-                    heading_texts.append(tb["text"].strip())
-        if not heading_texts:
-            return findings_json
-
-        from core.ai_client import LightAIClient
-        client = LightAIClient(start_index=_get_key_index())
-        model = os.environ.get("MODEL_NAME")
-
-        prompt = (
-            "你是一个布局交叉验证助手。PyMuPDF 从 PDF 确定性提取了以下标题：\n\n"
-            + "\n".join(heading_texts)
-            + "\n\n"
-            + "以下是审查 Agent 输出的 findings（JSON 数组）。请逐条判断：\n"
-            + "1. 该 finding 是否涉及缺少编号/条编号/悬置段/条编号不连续等问题？\n"
-            + "2. 如果涉及，finding 声称缺失的编号在 PyMuPDF 标题列表中存在吗？\n"
-            + "3. 如果存在 → 输出 {\"index\": N, \"reason\": \"说明\"}\n\n"
-            + "只输出 JSON 数组，只包含应降级的 finding，不要无关文字。\n"
-            + "Example: [{\"index\": 0, \"reason\": \"PyMuPDF 确认编号 4.5 存在于文档中\"}]\n\n"
-            + json.dumps(findings, ensure_ascii=False, indent=2)
-        )
-
-        response = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0,
-            seed=_get_seed(),
-        )
-        _record_sub_usage(getattr(response, "usage", None) or {})
-        content = response.choices[0].message.content
-
-        json_match = re.search(r'\[[\s\S]*\]', content)
-        if json_match:
-            downgrades = _safe_parse_json(json_match.group(), default=[])
-        else:
-            downgrades = _safe_parse_json(content, default=[])
-
-        if isinstance(downgrades, list):
-            for item in downgrades:
-                idx = item.get("index")
-                reason = item.get("reason", "")
-                if isinstance(idx, int) and 0 <= idx < len(findings):
-                    findings[idx]["review_confidence"] = "low"
-                    findings[idx]["review_note"] = reason
-
-        findings = [f for f in findings if f.get("review_confidence") != "low"]
-        return json.dumps(findings, ensure_ascii=False, indent=2)
-
-    except Exception as e:
-        return findings_json
 
 
 def cross_validate(findings_json: str = "", doc_path: str = "", findings_path: str = "") -> str:
@@ -1792,12 +1582,13 @@ def extract_findings_from_report(report_content: str = "", report_path: str = ""
             '  - "original_text": 问题原文，必须是文档中的逐字原文片段（直接引用），不是问题描述或摘要\n'
             '  - "original_text_verbatim": 同上，与 original_text 保持一致\n'
             '  - "skill_used": 该问题由哪个 skill 发现的，从报告中的"来源"或"审查规则"字段提取，必须填写\n'
-     '  - "rule_ref": 该问题依据的审查规则描述，从报告中的"审查规则"或 skill 描述中提取\n\n'
-             "注意：\n"
-             "- 只输出 JSON 数组，不要有任何前后的解释文字\n"
-             '- 如果报告中某个问题是"已排除"或"误报"性质的，不要包含在输出中\n'
-             "- 如果报告没有任何问题，输出空数组 []\n"
-             '- 不得在 problem 或 suggestion 中出现具体的 GB/T 1.1 条款号（如"第8.5.1条"），仅用自然语言描述问题\n\n'
+            '  - "error_type": 具体错误类型，不是 skill 名或规则依据；报告没有明确类别时留空，不能猜测\n'
+            '  - "rule_ref": 该问题依据的审查规则描述，从报告中的"审查规则"或 skill 描述中提取\n\n'
+            "注意：\n"
+            "- 只输出 JSON 数组，不要有任何前后的解释文字\n"
+            '- 如果报告中某个问题是"已排除"或"误报"性质的，不要包含在输出中\n'
+            "- 如果报告没有任何问题，输出空数组 []\n"
+            '- 不得在 problem 或 suggestion 中出现具体的 GB/T 1.1 条款号（如"第8.5.1条"），仅用自然语言描述问题\n\n'
             "报告内容：\n\n"
             + report_content
         )
@@ -2009,7 +1800,7 @@ def assess_coverage(findings_json: str = "[]", reviewed_skills: str = "[]", roun
     # No hard limit on supplement rounds — iterate until coverage is complete.
     # The agent is guided by the system prompt to stop when no new coverage gained.
 
-    _REVIEW_SKILL_PATTERN = re.compile(r"^(0[1-9]|1[0-4])_")  # 15_formatting_layout is disabled
+    _REVIEW_SKILL_PATTERN = re.compile(r"^(0[1-9]|1[0-4])_")
     all_skills = set(
         s for s in skill_store.list_skills()
         if _REVIEW_SKILL_PATTERN.match(s)
@@ -2175,6 +1966,8 @@ def review_finding(findings_json: str = "", doc_path: str = None, key_index: int
             return json.dumps({"error": "Invalid findings_json: not valid JSON"})
     if not isinstance(data, list):
         data = [data]
+    if not data:
+        return "[]"
     doc_content = ""
     if doc_path:
         try:
@@ -2182,9 +1975,6 @@ def review_finding(findings_json: str = "", doc_path: str = None, key_index: int
                 doc_content = f.read()
         except Exception as e:
             doc_content = f"[无法读取文档: {e}]"
-    MAX_CHARS = 40000
-    if len(doc_content) > MAX_CHARS:
-        doc_content = doc_content[:MAX_CHARS] + "\n\n[...文档过长，已截断]"
     with ThreadPoolExecutor(max_workers=min(len(data), 5)) as executor:
         futures = [
             executor.submit(_review_one_finding, f, doc_content, key_index, seed)
@@ -2214,8 +2004,6 @@ TOOL_HANDLERS = {
     "task_list": task_list,
     "report_save": report_save,
     "session_save": session_save,
-    "verify_doc_page": verify_doc_page,
-    "verify_findings_with_layout": verify_findings_with_layout,
     "extract_findings_from_report": extract_findings_from_report,
     "assess_coverage": assess_coverage,
     "supplement_review": supplement_review,

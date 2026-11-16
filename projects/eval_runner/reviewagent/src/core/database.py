@@ -86,7 +86,6 @@ def init_db():
             error_message TEXT DEFAULT '',
             completed_at TEXT DEFAULT '',
             llm_tokens INTEGER DEFAULT 0,
-            vl_tokens INTEGER DEFAULT 0,
             source_job_id TEXT DEFAULT ''
         );
     """)
@@ -94,8 +93,6 @@ def init_db():
     columns = [row[1] for row in conn.execute("PRAGMA table_info(external_tasks)").fetchall()]
     if "llm_tokens" not in columns:
         conn.execute("ALTER TABLE external_tasks ADD COLUMN llm_tokens INTEGER DEFAULT 0")
-    if "vl_tokens" not in columns:
-        conn.execute("ALTER TABLE external_tasks ADD COLUMN vl_tokens INTEGER DEFAULT 0")
     if "source_job_id" not in columns:
         conn.execute("ALTER TABLE external_tasks ADD COLUMN source_job_id TEXT DEFAULT ''")
     conn.commit()
@@ -304,13 +301,12 @@ def external_task_save_db(job_id: str, **kwargs) -> dict:
             "error_message": kwargs.get("error_message", ""),
             "completed_at": kwargs.get("completed_at", ""),
             "llm_tokens": kwargs.get("llm_tokens", 0),
-            "vl_tokens": kwargs.get("vl_tokens", 0),
             "source_job_id": kwargs.get("source_job_id", ""),
         }
         conn.execute("""INSERT INTO external_tasks
             (job_id, status, progress, created_at, updated_at, heartbeat_at,
-             result, report_path, error, error_message, completed_at, llm_tokens, vl_tokens, source_job_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             result, report_path, error, error_message, completed_at, llm_tokens, source_job_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             tuple(row.values()))
     conn.commit()
     return row

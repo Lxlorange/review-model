@@ -50,7 +50,7 @@ def _scan(data_dir, job_id):
     tools = []
     skills = set()
     leak = [False]
-    usage = {"prompt_tokens": 0, "completion_tokens": 0, "vl_tokens": 0}
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
     for path in (Path(data_dir) / "tasks").glob(f"{job_id}*"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -58,11 +58,9 @@ def _scan(data_dir, job_id):
             continue
         if path.name == f"{job_id}_trajectory.json":
             total = data.get("total_usage") or {}
-            vl = data.get("vl_usage") or {}
             usage = {
                 "prompt_tokens": int(total.get("prompt_tokens") or 0),
                 "completion_tokens": int(total.get("completion_tokens") or 0),
-                "vl_tokens": int(vl.get("total_tokens") or 0),
             }
         _walk(data, tools, skills, leak)
     return tools, sorted(skills), leak[0], usage
@@ -78,29 +76,17 @@ def main():
         "tools": [],
         "skills_requested": [],
         "thinking_leaked": False,
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "vl_tokens": 0},
-        "location_note": "",
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0},
         "report_path": "",
         "trace_path": str(Path(spec["data_dir"]) / "traces" / f"{spec['job_id']}.jsonl"),
     }
     try:
-        doc_path = spec.get("doc_path") or None
-        location = spec.get("location_doc_path") or None
-        if location:
-            out["location_note"] = "使用同名 docx/doc 做字符定位"
-        elif doc_path and str(doc_path).lower().endswith(".pdf"):
-            out["location_note"] = "PDF 由 MinerU 解析；不调用 LibreOffice，字符定位未运行"
-        else:
-            out["location_note"] = "没有 pdf 或 docx，字符定位未运行"
-
-        from api.main import _load_task, run_external_review_sync
+        from core.review_job import _load_task, run_external_review_sync
 
         run_external_review_sync(
             spec["job_id"],
             spec["file_name"],
             spec["file_content"],
-            doc_path=doc_path,
-            location_doc_path=location,
             num_runs=int(spec.get("num_runs") or 2),
         )
         task = _load_task(spec["job_id"]) or {}
@@ -108,7 +94,6 @@ def main():
         tools, skills, leaked, usage = _scan(spec["data_dir"], spec["job_id"])
         if not usage["prompt_tokens"]:
             usage["prompt_tokens"] = int(task.get("llm_tokens") or 0)
-            usage["vl_tokens"] = int(task.get("vl_tokens") or 0)
         error = task.get("error") or ""
         status = task.get("status") or "failed"
         if status != "completed" and not error:

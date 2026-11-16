@@ -2,6 +2,7 @@
 """按候选模型拉起生产审查进程。"""
 
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -15,18 +16,6 @@ from .store import job_key
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 AGENT_JOB = Path(__file__).resolve().parent / "agent_job.py"
-
-
-def _siblings(doc):
-    folder = Path(doc.path).parent
-    pdf = folder / f"{doc.doc_id}.pdf"
-    for suffix in (".docx", ".doc"):
-        word = folder / f"{doc.doc_id}{suffix}"
-        if word.is_file():
-            return (str(pdf) if pdf.is_file() else str(word)), str(word)
-    if pdf.is_file():
-        return str(pdf), None
-    return None, None
 
 
 def _promote(src, dst):
@@ -44,13 +33,11 @@ def review_document(endpoint, doc, num_runs, store):
     result_path = data_dir / "result.json"
     spec_path = data_dir / "spec.json"
     log_path = data_dir / "run.log"
-    doc_path, location_doc_path = _siblings(doc)
+    input_text = Path(doc.path).read_text(encoding="utf-8")
     spec = {
         "job_id": uuid.uuid4().hex,
         "file_name": f"{doc.doc_id}.txt",
-        "file_content": Path(doc.path).read_text(encoding="utf-8", errors="replace"),
-        "doc_path": doc_path,
-        "location_doc_path": location_doc_path,
+        "file_content": input_text,
         "num_runs": num_runs,
         "data_dir": str(data_dir),
         "result_path": str(result_path),
@@ -71,6 +58,9 @@ def review_document(endpoint, doc, num_runs, store):
     env["API_TIMEOUT_S"] = str(endpoint["timeout"])
     env["TRACE_CONSOLE"] = "1"
     env["MODEL_EXTRA_BODY"] = json.dumps(endpoint["extra"], ensure_ascii=False) if endpoint["extra"] else ""
+    env["MODEL_API_STYLE"] = endpoint["api_style"]
+    env["MODEL_TIMEOUT_S"] = str(endpoint["timeout"])
+    env["MODEL_EXTRA_HEADERS"] = json.dumps(endpoint["extra_headers"], ensure_ascii=False) if endpoint["extra_headers"] else ""
 
     print(f"开始 {model_id}  {doc.doc_id}", flush=True)
     with log_path.open("w", encoding="utf-8", buffering=1) as log:
@@ -104,6 +94,7 @@ def review_document(endpoint, doc, num_runs, store):
     return {
         "doc_id": doc.doc_id,
         "model_id": model_id,
+        "input_sha256": hashlib.sha256(input_text.encode("utf-8")).hexdigest(),
         "status": payload.get("status") or "",
         "findings": findings if isinstance(findings, list) else [],
         "skills_requested": payload.get("skills_requested") or [],
@@ -113,20 +104,19 @@ def review_document(endpoint, doc, num_runs, store):
         "usage": {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
-            "vl_tokens": int(usage.get("vl_tokens") or 0),
         },
         "error": payload.get("error") or "",
         "parsed": payload.get("status") == "completed" and not payload.get("error"),
-        "location_note": payload.get("location_note") or "",
         "report_path": _promote(payload.get("report_path"), store.report_path(model_id, doc.doc_id)),
         "trace_path": _promote(payload.get("trace_path"), store.trace_path(model_id, doc.doc_id)),
         "work_dir": str(data_dir),
     }
 
 
-def run_all(endpoints, documents, num_runs, store, workers, skip=None):
+def run_all(endpoints, documents, num_runs, store, workers, skip=None, exporter=None):
     skip = skip or set()
     jobs = []
+    export_errors = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = []
         for doc in documents:
@@ -138,4 +128,12 @@ def run_all(endpoints, documents, num_runs, store, workers, skip=None):
             job = future.result()
             store.save_job(job)
             jobs.append(job)
+            if exporter and job.get("parsed"):
+                try:
+                    exporter.export(job)
+                except (ValueError, OSError) as exc:
+                    export_errors.append(str(exc))
+                    print(f"L2 导出失败 {job['doc_id']}: {exc}", flush=True)
+    if export_errors:
+        raise ValueError(f"{len(export_errors)} 份 L2 报告未能导出，详情见上方错误")
     return jobs
