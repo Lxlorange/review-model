@@ -9,7 +9,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from .factory import write_dataset_info, write_deepspeed, write_sft_yaml
+# 确保导入了 write_predict_yaml
+from .factory import write_dataset_info, write_deepspeed, write_sft_yaml, write_predict_yaml
 from .freeze import check_splits, inspect, manifest, verify_manifest
 from .select import choose, load_table
 
@@ -85,7 +86,8 @@ def train(config):
     verify_manifest(run / "freeze.json", config)
     env = os.environ.copy()
     env["FORCE_TORCHRUN"] = "1"
-    env["CUDA_VISIBLE_DEVICES"] = "4,5,6,7"
+    # 注意：如果你在 shell 里 export 了 CUDA_VISIBLE_DEVICES，这里写死会覆盖。测试前可以注释掉下面这行
+    env["CUDA_VISIBLE_DEVICES"] = "4,5,6,7" 
     subprocess.run(["llamafactory-cli", "train", str(run / "sft.yaml")], check=True, env=env, cwd=ROOT)
 
 
@@ -103,6 +105,7 @@ def select(config, eval_path):
     print(f"选择结果：{dest}")
     print(f"交付检查点：{winner['checkpoint']}")
 
+
 def predict(config):
     validate_config(config)
     clean = resolve(config["clean_dir"])
@@ -115,24 +118,34 @@ def predict(config):
     env = os.environ.copy()
     env["FORCE_TORCHRUN"] = "1"
     subprocess.run(["llamafactory-cli", "train", str(yaml_path)], check=True, env=env, cwd=ROOT)
-    
+
+
+def test_vllm(config):
+    """Keep the original `python -m projects.train test` entry point."""
+    from .evaluate import run_evaluation
+
+    run_evaluation(config)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Qwen3.8-27B LoRA 训练")
-    parser.add_argument("stage", choices=("prepare", "train", "select", "predict"))
+    parser.add_argument("stage", choices=("prepare", "train", "select", "predict", "test"))
     parser.add_argument("--config", default=str(CONFIG_PATH), help="默认 projects/train/config.json")
     parser.add_argument("--eval", help="select 的评测表，默认 run_dir/eval.json")
     args = parser.parse_args()
     config = json.loads(resolve(args.config).read_text(encoding="utf-8"))
+    
     if args.stage == "prepare":
         prepare(config)
     elif args.stage == "train":
         train(config)
     elif args.stage == "predict":
         predict(config)
+    elif args.stage == "test":
+        test_vllm(config)
     else:
         select(config, args.eval)
 
 
 if __name__ == "__main__":
     main()
-

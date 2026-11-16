@@ -100,10 +100,10 @@ def write_sft_yaml(path, config, clean_dir, deepspeed_path, root):
     return file_path
 
 def write_predict_yaml(path, config, clean_dir, root):
-    """生成用于 test 推理的 YAML 配置"""
+    """生成用于 test 推理的 YAML 配置（基于 llamafactory-cli）"""
     payload = {
         "model_name_or_path": config["model_name_or_path"],
-        "adapter_name_or_path": config["adapter_name_or_path"],
+        "adapter_name_or_path": config.get("adapter_name_or_path"),
         "trust_remote_code": True,
         "stage": "sft",
         "do_predict": True,
@@ -113,12 +113,11 @@ def write_predict_yaml(path, config, clean_dir, root):
         "template": config["template"],
         "enable_thinking": False,
         "cutoff_len": 16384, 
-        "per_device_eval_batch_size": config.get("predict_batch_size", 4),
+        "per_device_eval_batch_size": 4,
         "predict_with_generate": True,
         "output_dir": _posix(Path(root) / config["predict_output_dir"]),
     }
-    
-    text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items()) + "\n"
+    text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items() if value is not None) + "\n"
     file_path = Path(path)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text(text, encoding="utf-8")
