@@ -163,9 +163,9 @@ def main() -> None:
     config = settings()
     gpu_ids = config.get("gpu_ids")
     if not isinstance(gpu_ids, list) or not gpu_ids or len(set(gpu_ids)) != len(gpu_ids):
-        raise ValueError("gpu_ids 必须是不重复的 GPU 编号列表，例如 [0]")
+        raise ValueError("projects/train/config.json 的 eval_gpu_ids 必须是不重复的 GPU 编号列表，例如 [0]")
     if any(not isinstance(value, int) or value < 0 or value > 7 for value in gpu_ids):
-        raise ValueError("gpu_ids 只接受服务器 GPU 编号 0 到 7")
+        raise ValueError("eval_gpu_ids 只接受服务器 GPU 编号 0 到 7")
     os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
@@ -176,7 +176,7 @@ def main() -> None:
     from vllm.lora.request import LoRARequest
 
     if torch.cuda.device_count() != len(gpu_ids):
-        raise RuntimeError("指定的 GPU 不可见；请检查 gpu_ids 和 CUDA_VISIBLE_DEVICES")
+        raise RuntimeError("指定的 GPU 不可见；请检查 eval_gpu_ids 和 CUDA_VISIBLE_DEVICES")
     adapter = Path(config["adapter_name_or_path"])
     if not adapter.is_dir():
         raise FileNotFoundError(f"LoRA checkpoint 不存在: {adapter}")

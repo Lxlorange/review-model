@@ -1,12 +1,6 @@
 {
   "test_file": "/data//review-sft/data/inputs/test.jsonl",
   "output_dir": "/data//review-sft/data/runs/benchmark",
-  "model_name_or_path": "/data//models/Qwen3.8-27B",
-  "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-700",
-  "gpu_ids": [0],
-  "max_model_len": 32768,
-  "max_output_tokens": 2048,
-  "gpu_memory_utilization": 0.85,
   "judge_api_base": "https:///gateway/v1",
   "judge_model": "deepseek-v4.1-flash-1017",
   "judge_max_output_tokens": 8192,

@@ -1,12 +1,12 @@
 # 两步 GT 评估
 
-在 Linux 服务器的 `/data//review-sft` 根目录执行。两个命令共用 [config.json](config.json)，不接收额外命令行参数。
+在 Linux 服务器的 `/data//review-sft` 根目录执行。两个命令共用训练模型配置和 benchmark 输入输出配置，不接收额外命令行参数。
 
 ## 配置
 
-1. 核对 `test_file`、`model_name_or_path`、`adapter_name_or_path` 和 `output_dir`。当前配置将 adapter 指向 `checkpoint-700`，因为提供的日志中 step 700 的 dev loss 最低（0.192193），但 `trainer_state.json` 的 `best_model_checkpoint` 指向 `checkpoint-600`。**先用 `ls -d data/runs/outputs/checkpoint-{600,700}` 确认 700 是否仍在；若不存在，改用实际存在且选定的 checkpoint。** 不要因此修改训练配置中的 adapter 路径。
-2. 将 `gpu_ids` 设为本次空闲卡号，例如 `[3]`。单卡先试；如果模型或 32k KV cache 放不下，可设 `[2,3]`，vLLM 将按两卡 tensor parallel 运行。多卡不代表本代码会把样本拆到多张卡独立并行；loss 阶段使用 Transformers 的自动设备映射。更换 GPU 卡号不改变结果目录的 run ID。
-3. `cp projects/benchmark/.env.example projects/benchmark/.env`，填写 `DS_V4_API_KEY`。裁判网关为 `https:///gateway/v1/responses`，请求带浏览器风格请求头；不需要 GPU。
+1. 在 `projects/train/config.json` 核对 `model_name_or_path` 和 `adapter_name_or_path`。adapter 已按本次决定设为 `checkpoint-700`，运行前确认该目录存在。
+2. 在同一文件中将 `eval_gpu_ids` 设为本次空闲卡号，例如 `[3]`。单卡先试；如果模型或 32k KV cache 放不下，可设 `[2,3]`，vLLM 将按两卡 tensor parallel 运行。多卡不代表本代码会把样本拆到多张卡独立并行；loss 阶段使用 Transformers 的自动设备映射。更换 GPU 卡号不改变结果目录的 run ID。`eval_max_model_len`、`eval_max_output_tokens` 和 `eval_gpu_memory_utilization` 也在该文件中。
+3. 在 `projects/benchmark/config.json` 核对 `test_file` 和 `output_dir`；裁判 API 地址及模型也在这里。`cp projects/benchmark/.env.example projects/benchmark/.env` 后填写 `DS_V4_API_KEY`。裁判网关为 `https:///gateway/v1/responses`，请求带浏览器风格请求头；不需要 GPU。
 
 ## 运行
 

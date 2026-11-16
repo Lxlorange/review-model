@@ -21,13 +21,10 @@
   "warmup_ratio": 0.03,
   "seed": 42,
   "preprocessing_num_workers": 4,
-  "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-716",
+  "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-700",
   "predict_output_dir": "/data//review-sft/data/runs/test_predictions",
-  "eval_gpu_memory_utilization": 0.7,
-  "eval_max_num_seqs": 1,
-  "eval_batch_size": 1,
-  "eval_tensor_parallel_size": 1,
-  "eval_long_gpu_memory_utilization": 0.95,
-  "eval_device_map": "auto",
-  "eval_max_memory": null
+  "eval_gpu_ids": [0],
+  "eval_max_model_len": 32768,
+  "eval_max_output_tokens": 2048,
+  "eval_gpu_memory_utilization": 0.85
 }
