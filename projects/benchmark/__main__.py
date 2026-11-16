@@ -11,6 +11,7 @@ from .common import (
     append_jsonl, fingerprint, load_test, read_env, read_jsonl, settings, write_json,
 )
 from .judge import Judge, parse_answer
+from .metrics import counts as reference_counts, summary as reference_summary
 
 
 def evaluate_one(gt_text: str, result: dict[str, Any], judge: Judge) -> dict[str, Any]:
@@ -52,7 +53,7 @@ def evaluate_one(gt_text: str, result: dict[str, Any], judge: Judge) -> dict[str
         for match in verdict["matches"]
     )
     matches = verdict["matches"]
-    return {**base, "judge_status": "ok", **decision,
+    scored = {**base, "judge_status": "ok", **decision,
             "conclusion_same": verdict["conclusion_same"],
             "error_type_match_count": sum(m["same_error_type"] for m in matches),
             "location_issue_match_count": sum(m["same_location_issue"] for m in matches),
@@ -61,6 +62,8 @@ def evaluate_one(gt_text: str, result: dict[str, Any], judge: Judge) -> dict[str
                 m["same_error_type"] and m["same_location_issue"] and m["same_fix_effect"]
                 for m in matches),
             "full_match": full}
+    scored["reference_counts"] = reference_counts(scored, require_dimension=False)
+    return scored
 
 
 def evaluate_model(
@@ -155,7 +158,7 @@ def stratify(rows: list[dict[str, Any]], field: str) -> dict[str, Any]:
 
 def main() -> None:
     config = settings()
-    selected = config.get("prediction_run_dir")
+    selected = config["l1"].get("prediction_run_dir")
     if not selected:
         raise ValueError("请在 projects/benchmark/config.json 手动填写 prediction_run_dir")
     output_dir = Path(selected)
@@ -168,28 +171,33 @@ def main() -> None:
     if run_state.get("status") != "complete":
         raise ValueError("指定运行尚未完成；请等待 train.evaluate 完成")
     run_config = run_state.get("config")
-    if not isinstance(run_config, dict) or Path(config["test_file"]).resolve() != Path(run_config["test_file"]).resolve():
-        raise ValueError("benchmark 的 test_file 与指定运行的 test_file 不一致")
+    if not isinstance(run_config, dict) or not run_config.get("test_file"):
+        raise ValueError("指定运行的 manifest 缺少 test_file")
     run_id = run_state.get("run_id")
     if fingerprint(run_config) != run_id:
         raise ValueError("指定运行的 test 文件内容或运行配置已改变")
-    rows = load_test(Path(config["test_file"]))
+    rows = load_test(Path(run_config["test_file"]))
     generated = {}
     for name in ("base", "lora"):
         records = read_jsonl(output_dir / f"test_{name}.jsonl")
         if len(records) != len(rows) or any(item.get("run_id") != run_id for item in records):
             raise ValueError(f"test_{name}.jsonl 未覆盖当前 test 或 run_id 不匹配")
         generated[name] = records
-    judge = Judge(config, read_env("DS_V4_API_KEY"))
+    judge = Judge(config["judge"], read_env("DS_V4_API_KEY"))
     evaluated = {name: evaluate_model(name, rows, generated[name], output_dir, judge)
                  for name in ("base", "lora")}
     base, lora = evaluated["base"], evaluated["lora"]
     paired = [i for i in range(len(rows)) if base[i]["judge_status"] == lora[i]["judge_status"] == "ok"]
     report = {
-        "run_id": run_id, "test_file": config["test_file"],
+        "run_id": run_id, "test_file": run_config["test_file"],
         "adapter_name_or_path": run_config["adapter_name_or_path"],
-        "judge_model": config["judge_model"],
+        "judge_model": config["judge"]["judge_model"],
         "base": summary(base), "lora": summary(lora),
+        "reference_metrics": {
+            name: reference_summary(items, level="L1_GT", parameters=config["metrics"],
+                                    require_dimension=False)
+            for name, items in evaluated.items()
+        },
         "paired_judged": len(paired),
         "paired_base_full_match_rate": ratio(sum(base[i]["full_match"] for i in paired), len(paired)),
         "paired_lora_full_match_rate": ratio(sum(lora[i]["full_match"] for i in paired), len(paired)),
@@ -213,7 +221,15 @@ def main() -> None:
                       f"- finding 完整匹配 F1：{item['findings']['complete_finding']['f1']}",
                       f"- 裁判覆盖率：{item['judge_coverage']}", ""])
     lines.extend([f"配对改进：{report['paired_lora_improved']}；配对退化：{report['paired_lora_regressed']}",
-                  "", "完整分层和失败计数见 report.json。", ""])
+                  "", "## 单题 GT 指标", ""])
+    for name in ("base", "lora"):
+        item = report["reference_metrics"][name]
+        lines.append(
+            f"- {name}: CMCS_L1_GT={item['cmcs_l1_gt']}, "
+            f"Diagnosis F1={item['diagnosis_f1']}, Correction F1={item['correction_f1']}, "
+            f"空 GT 题报告率={item['negative_reference_alarm_rate']}"
+        )
+    lines.extend(["", "完整分层、分子分母和失败计数见 report.json。", ""])
     (output_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"完成: {output_dir / 'report.md'}")
 

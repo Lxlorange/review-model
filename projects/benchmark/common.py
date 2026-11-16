@@ -10,28 +10,13 @@ from typing import Any
 
 
 CONFIG_FILE = Path(__file__).with_name("config.json")
-TRAIN_CONFIG_FILE = Path(__file__).resolve().parents[1] / "train" / "config.json"
 
 
 def settings() -> dict[str, Any]:
     config = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    train = json.loads(TRAIN_CONFIG_FILE.read_text(encoding="utf-8"))
-    config.update({
-        "model_name_or_path": train.get("model_name_or_path"),
-        "adapter_name_or_path": train.get("adapter_name_or_path"),
-        "gpu_ids": train.get("eval_gpu_ids"),
-        "max_model_len": train.get("eval_max_model_len"),
-        "max_output_tokens": train.get("eval_max_output_tokens"),
-        "gpu_memory_utilization": train.get("eval_gpu_memory_utilization"),
-        "output_root": train.get("predict_output_dir"),
-        "resume_run_dir": train.get("eval_resume_run_dir"),
-    })
-    for key in ("test_file", "output_root", "model_name_or_path", "adapter_name_or_path"):
-        if not config.get(key):
-            raise ValueError(f"train/config.json 或 benchmark/config.json 缺少 {key}")
-    for key in ("max_model_len", "max_output_tokens", "gpu_memory_utilization"):
-        if config.get(key) is None:
-            raise ValueError(f"train/config.json 缺少 eval_{key}")
+    for key in ("l1", "l2", "judge", "metrics"):
+        if not isinstance(config.get(key), dict):
+            raise ValueError(f"benchmark/config.json 缺少 {key} 对象")
     return config
 
 

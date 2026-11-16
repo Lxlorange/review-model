@@ -11,12 +11,12 @@ import urllib.request
 from typing import Any
 
 
-INSTRUCTIONS = """你是标准审查答案的一致性裁判。GT 是正确标签，不要重新审查原文，也不要质疑 GT。
-比较预测答案与 GT：同一错误允许不同措辞；问题描述和修改建议允许改写，只要错误类型、定位及具体问题、修改后效果相同。
+INSTRUCTIONS = """你是标准审查报告的一致性裁判。只比较给定参照与预测，不重新审查原文。
+同一错误允许不同措辞；问题描述和修改建议允许改写，只要错误类型、定位及具体问题、修改后效果相同。
 对 findings 做一对一匹配，索引从 0 开始；一个 finding 只能配一次。只配确实指向同一处具体错误的条目。
 返回严格 JSON 对象，不要 Markdown：
-{"conclusion_same":true,"matches":[{"gt_index":0,"pred_index":0,"same_error_type":true,"same_location_issue":true,"same_fix_effect":true,"reason":"简短原因"}],"reason":"整体判断"}
-conclusion_same 表示整体有无问题的结论一致。same_error_type 表示错误类别一致；same_location_issue 表示位置及具体问题一致；same_fix_effect 表示建议带来的修改效果一致。
+{"conclusion_same":true,"matches":[{"gt_index":0,"pred_index":0,"same_dimension":true,"same_error_type":true,"same_location_issue":true,"same_fix_effect":true,"reason":"简短原因"}],"reason":"整体判断"}
+conclusion_same 表示整体有无问题的结论一致。same_dimension 表示审查维度一致；same_error_type 表示错误类别一致；same_location_issue 表示位置及具体问题一致；same_fix_effect 表示建议带来的修改效果一致。字段缺失时 same_dimension 为 false。
 不同错误不要为提高匹配率而配对。"""
 
 
@@ -68,7 +68,7 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
             raise ValueError("裁判 match 非一对一")
         used_gt.add(gi)
         used_pred.add(pi)
-        for key in ("same_error_type", "same_location_issue", "same_fix_effect"):
+        for key in ("same_dimension", "same_error_type", "same_location_issue", "same_fix_effect"):
             if type(match.get(key)) is not bool:
                 raise ValueError(f"裁判 match 缺少 {key} 布尔值")
     value["unmatched_gt"] = sorted(set(range(gt_count)) - used_gt)
@@ -77,15 +77,22 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
 
 
 class Judge:
-    def __init__(self, config: dict[str, Any], api_key: str):
+    def __init__(self, config: dict[str, Any], api_key: str, *, level: str = "l1"):
         if not api_key:
             raise ValueError("projects/benchmark/.env 缺少 DS_V4_API_KEY")
         self.config = config
         self.api_key = api_key
         self.last_request = 0.0
+        if level == "l1":
+            scope = "参照是 test.jsonl 的真实 GT。该题未给精确位置时，以是否指向同一具体问题判断 same_location_issue；若双方提供位置，位置也须一致。"
+        elif level == "l2":
+            scope = "参照是 DSV4F 的整篇审查报告，只衡量预测与它的一致性，不判断报告是否真的正确。same_location_issue 必须同时满足位置和具体问题一致。"
+        else:
+            raise ValueError(f"不支持的裁判层级: {level}")
+        self.instructions = INSTRUCTIONS + "\n" + scope
         self.judge_id = hashlib.sha256(json.dumps({
-            "api_base": config["judge_api_base"], "model": config["judge_model"],
-            "instructions": INSTRUCTIONS,
+            "config": config,
+            "instructions": self.instructions,
         }, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
     def _request(self, gt: dict[str, Any], prediction: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -94,8 +101,8 @@ class Judge:
         origin = f"{parsed.scheme}://{parsed.netloc}"
         url = base if base.endswith("/responses") else base + "/responses"
         body = json.dumps({
-            "model": self.config["judge_model"], "instructions": INSTRUCTIONS,
-            "input": json.dumps({"GT": gt, "prediction": prediction}, ensure_ascii=False),
+            "model": self.config["judge_model"], "instructions": self.instructions,
+            "input": json.dumps({"reference": gt, "prediction": prediction}, ensure_ascii=False),
             "temperature": 0,
             "max_output_tokens": int(self.config["judge_max_output_tokens"]),
         }, ensure_ascii=False).encode("utf-8")
@@ -133,7 +140,7 @@ class Judge:
         gf, pf = gt["findings"], prediction["findings"]
         if gt == prediction:
             verdict = {"conclusion_same": True, "matches": [
-                {"gt_index": i, "pred_index": i, "same_error_type": True,
+                {"gt_index": i, "pred_index": i, "same_dimension": True, "same_error_type": True,
                  "same_location_issue": True, "same_fix_effect": True,
                  "reason": "JSON 完全一致"} for i in range(len(gf))],
                 "reason": "JSON 完全一致"}

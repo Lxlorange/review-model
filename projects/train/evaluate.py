@@ -15,8 +15,25 @@ from pathlib import Path
 from typing import Any
 
 from projects.benchmark.common import (
-    append_jsonl, fingerprint, load_test, prediction_run_dir, read_jsonl, settings, write_json,
+    append_jsonl, fingerprint, load_test, prediction_run_dir, read_jsonl, write_json,
 )
+
+
+def evaluation_settings() -> dict[str, Any]:
+    path = Path(__file__).with_name("config.json")
+    train = json.loads(path.read_text(encoding="utf-8"))
+    config = {
+        "test_file": str(Path(train["clean_dir"]) / "test.jsonl"),
+        "model_name_or_path": train["model_name_or_path"],
+        "adapter_name_or_path": train["adapter_name_or_path"],
+        "gpu_ids": train["eval_gpu_ids"],
+        "max_model_len": train["eval_max_model_len"],
+        "max_output_tokens": train["eval_max_output_tokens"],
+        "gpu_memory_utilization": train["eval_gpu_memory_utilization"],
+        "output_root": train["predict_output_dir"],
+        "resume_run_dir": train.get("eval_resume_run_dir"),
+    }
+    return config
 
 
 def token_ids(tokenizer: Any, messages: list[dict[str, str]], *, generation: bool) -> list[int]:
@@ -192,7 +209,7 @@ def merge(
 
 
 def main() -> None:
-    config = settings()
+    config = evaluation_settings()
     gpu_ids = config.get("gpu_ids")
     if not isinstance(gpu_ids, list) or not gpu_ids or len(set(gpu_ids)) != len(gpu_ids):
         raise ValueError("projects/train/config.json 的 eval_gpu_ids 必须是不重复的 GPU 编号列表，例如 [0]")
