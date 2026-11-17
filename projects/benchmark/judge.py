@@ -12,7 +12,7 @@ from typing import Any
 
 
 INSTRUCTIONS = """你是标准审查报告的一致性裁判。只比较给定参照与预测，不重新审查原文。
-同一错误允许不同措辞；问题描述和修改建议允许改写，只要错误类型、定位及具体问题、修改后效果相同。
+同一错误允许不同措辞；问题描述和修改建议允许改写，只要错误类型、定位及具体问题、修改后效果相同。空字符串表示原报告没有提供该信息，不得猜测。
 对 findings 做一对一匹配，索引从 0 开始；一个 finding 只能配一次。只配确实指向同一处具体错误的条目。
 返回严格 JSON 对象，不要 Markdown：
 {"conclusion_same":true,"matches":[{"gt_index":0,"pred_index":0,"same_dimension":true,"same_error_type":true,"same_location_issue":true,"same_fix_effect":true,"reason":"简短原因"}],"reason":"整体判断"}
@@ -82,11 +82,12 @@ class Judge:
             raise ValueError("projects/benchmark/.env 缺少 DS_V4_API_KEY")
         self.config = config
         self.api_key = api_key
+        self.level = level
         self.last_request = 0.0
         if level == "l1":
             scope = "参照是 test.jsonl 的真实 GT。该题未给精确位置时，以是否指向同一具体问题判断 same_location_issue；若双方提供位置，位置也须一致。"
         elif level == "l2":
-            scope = "参照是 DSV4F 的整篇审查报告，只衡量预测与它的一致性，不判断报告是否真的正确。same_location_issue 必须同时满足位置和具体问题一致。"
+            scope = "参照是 DSV4F 的整篇审查报告，只衡量预测与它的一致性，不判断报告是否真的正确。same_location_issue 必须同时满足位置和具体问题一致；任一方缺少位置或问题描述时为 false。任一方缺少维度、错误类型或修改建议时，对应的 same_dimension、same_error_type、same_fix_effect 为 false。"
         else:
             raise ValueError(f"不支持的裁判层级: {level}")
         self.instructions = INSTRUCTIONS + "\n" + scope
@@ -144,7 +145,7 @@ class Judge:
                  "same_location_issue": True, "same_fix_effect": True,
                  "reason": "JSON 完全一致"} for i in range(len(gf))],
                 "reason": "JSON 完全一致"}
-            return {"source": "exact", "verdict": validate(verdict, len(gf), len(pf))}
+            return {"source": "exact", "verdict": self._qualify_l2(validate(verdict, len(gf), len(pf)), gf, pf)}
         if not gf and not pf:
             return {"source": "empty_findings", "verdict": validate(
                 {"conclusion_same": True, "matches": [], "reason": "双方均无 finding"}, 0, 0)}
@@ -157,5 +158,22 @@ class Judge:
             verdict = validate(json.loads(raw), len(gf), len(pf))
         except (json.JSONDecodeError, ValueError) as exc:
             raise ValueError(f"裁判响应无效: {str(exc)}; raw={raw[:500]}") from exc
-        return {"source": "dsv4f", "verdict": verdict,
+        return {"source": "dsv4f", "verdict": self._qualify_l2(verdict, gf, pf),
                 "judge_response_id": response.get("id"), "judge_raw": raw}
+
+    def _qualify_l2(self, verdict: dict[str, Any], reference: list, prediction: list) -> dict[str, Any]:
+        if self.level != "l2":
+            return verdict
+        fields = {
+            "same_location_issue": ("section", "problem_description"),
+            "same_dimension": ("dimension",),
+            "same_error_type": ("error_type",),
+            "same_fix_effect": ("suggested_correction",),
+        }
+        for match in verdict["matches"]:
+            gt = reference[match["gt_index"]]
+            pred = prediction[match["pred_index"]]
+            for flag, required in fields.items():
+                if any(not str(item.get(key, "")).strip() for item in (gt, pred) for key in required):
+                    match[flag] = False
+        return verdict

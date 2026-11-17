@@ -27,6 +27,6 @@ def load_report(path: Path) -> dict[str, Any]:
         if not isinstance(finding, dict):
             raise ValueError(f"{path}: findings[{index}] 必须是对象")
         for key in REQUIRED_FINDING_FIELDS:
-            if not isinstance(finding.get(key), str) or not finding[key].strip():
-                raise ValueError(f"{path}: findings[{index}] 缺少非空字符串 {key}")
+            if not isinstance(finding.get(key), str):
+                raise ValueError(f"{path}: findings[{index}].{key} 必须是字符串（未知时填空字符串）")
     return {"findings": findings}

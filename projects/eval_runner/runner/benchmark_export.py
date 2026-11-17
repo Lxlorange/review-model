@@ -18,14 +18,12 @@ FIELD_MAP = {
 ROLES = {"base", "lora", "dsv4f"}
 
 
-def _required_text(finding, source, doc_id, index, target):
+def _finding_text(finding, source):
     value = finding.get(source)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{doc_id}: findings[{index}] 缺少 {source}，无法导出 L2 字段 {target}")
+    if not isinstance(value, str):
+        return ""
     value = value.strip()
-    if source == "skill_used" and value in {"auto_extracted", "unknown"}:
-        raise ValueError(f"{doc_id}: findings[{index}] 的 skill_used 没有具体审查维度")
-    return value
+    return "" if source == "skill_used" and value in {"auto_extracted", "unknown"} else value
 
 
 def normalize_job(job, role):
@@ -45,8 +43,11 @@ def normalize_job(job, role):
     for index, finding in enumerate(findings):
         if not isinstance(finding, dict):
             raise ValueError(f"{job.get('doc_id')}: findings[{index}] 必须是对象")
-        mapped = {target: _required_text(finding, source, job.get("doc_id"), index, target)
+        mapped = {target: _finding_text(finding, source)
                   for target, source in FIELD_MAP.items()}
+        missing = [target for target, value in mapped.items() if not value]
+        if missing:
+            mapped["missing_fields"] = missing
         for source in ("original_text", "rule_ref", "review_confidence", "review_note"):
             if isinstance(finding.get(source), str) and finding[source].strip():
                 mapped[source] = finding[source].strip()

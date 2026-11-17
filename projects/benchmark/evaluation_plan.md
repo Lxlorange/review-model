@@ -120,7 +120,7 @@ benchmark **不启动 `reviewagent`**。调用方先让 Base、LoRA、DSV4F 各�
 }
 ```
 
-允许额外字段；上述五个 finding 字段必须是非空字符串。该边界集中在 `report_adapter.py`，以后 `reviewagent` 的导出格式变化只改适配层。空结果使用 `"findings": []`。应在每个模型输出中去除同一问题的重复汇总；保留的重复 finding 会作为额外预测进入 (p_i)。
+允许额外字段；上述五个 finding 字段必须是字符串。原报告未提供的信息填空字符串，并在 `missing_fields` 中标记；缺少位置或问题描述时不计位置问题命中，缺少维度、错误类型或建议时不计对应的维度、类型或修改效果命中。该边界集中在 `report_adapter.py`，以后 `reviewagent` 的导出格式变化只改适配层。空结果使用 `"findings": []`。应在每个模型输出中去除同一问题的重复汇总；保留的重复 finding 会作为额外预测进入 (p_i)。
 
 L2 把每篇 DSV4F 报告冻结为参照 (G_i)，对 Base、LoRA 报告分别配对并计算文档级 `CMCS_L2_DSV4F_ref` 等指标。DSV4F 不对自身评分。输出 `evaluate_base.jsonl`、`evaluate_lora.jsonl`、`report.json`、`report.md`，包含每篇的匹配列表、未匹配项、失败原因、公式分子分母和汇总。裁判仅比较报告中的 finding，不再读取原 PDF；因此“同一位置”是报告间的相对判断。要进一步验证原文、规则或遗漏，交给 L3。
 

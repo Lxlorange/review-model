@@ -37,7 +37,7 @@ python -m projects.benchmark
   dsv4f_review/   标准A.json  标准B.json
 ```
 
-在 `projects/benchmark/config.json` 的 `l2.input_root` 填父目录；`l2.folders` 可修改三个文件夹名，`l2.output_dir` 为 L2 独立结果目录。每个同名 JSON 报告应含 `findings` 数组；finding 至少含非空字符串 `section`、`dimension`、`error_type`、`problem_description`、`suggested_correction`。例如：
+在 `projects/benchmark/config.json` 的 `l2.input_root` 填父目录；`l2.folders` 可修改三个文件夹名，`l2.output_dir` 为 L2 独立结果目录。每个同名 JSON 报告应含 `findings` 数组；finding 至少含字符串 `section`、`dimension`、`error_type`、`problem_description`、`suggested_correction`。原报告缺失的字段填空字符串，导出器另记 `missing_fields`，相应的严格匹配标志计为 false。例如：
 
 ```json
 {
