@@ -208,6 +208,27 @@ def merge(
     temporary.replace(path)
 
 
+def assert_lora_loaded(model: Any) -> None:
+    values = [
+        parameter.detach().float().abs().max().item()
+        for name, parameter in model.named_parameters() if "lora_B" in name
+    ]
+    if not values or max(values) == 0:
+        raise RuntimeError("LoRA B 全为 0：adapter 未真正加载，请检查基座类与 adapter key 是否匹配")
+
+
+def assert_losses_differ(
+    base_loss: list[dict[str, Any]], lora_loss: list[dict[str, Any]],
+) -> None:
+    pairs = [
+        (base.get("loss"), lora.get("loss"))
+        for base, lora in zip(base_loss, lora_loss)
+        if base.get("loss") is not None and lora.get("loss") is not None
+    ]
+    if pairs and all(base == lora for base, lora in pairs):
+        raise RuntimeError("LoRA loss 与 Base 完全相同：adapter 未生效，请检查加载类与 adapter 是否匹配")
+
+
 def main() -> None:
     config = evaluation_settings()
     gpu_ids = config.get("gpu_ids")
@@ -220,7 +241,7 @@ def main() -> None:
 
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForImageTextToText, AutoTokenizer
     from vllm import LLM
     from vllm.lora.request import LoRARequest
 
@@ -277,15 +298,17 @@ def main() -> None:
     del engine
     gc.collect()
     torch.cuda.empty_cache()
-    model = AutoModelForCausalLM.from_pretrained(
+    model = AutoModelForImageTextToText.from_pretrained(
         config["model_name_or_path"], trust_remote_code=True,
         torch_dtype=torch.bfloat16, device_map="auto", low_cpu_mem_usage=True,
     )
     print("Base GT loss", flush=True)
     base_loss = loss_stage(model, rows, output_dir / "loss_base.jsonl", max_len)
     model = PeftModel.from_pretrained(model, str(adapter), is_trainable=False)
+    assert_lora_loaded(model)
     print("LoRA GT loss", flush=True)
     lora_loss = loss_stage(model, rows, output_dir / "loss_lora.jsonl", max_len)
+    assert_losses_differ(base_loss, lora_loss)
     del model
     gc.collect()
     torch.cuda.empty_cache()
