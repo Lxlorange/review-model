@@ -17,7 +17,10 @@
     "judge_max_output_tokens": 16384,
     "judge_request_interval_s": 1.0,
     "judge_max_retries": 4,
-    "judge_timeout_s": 180
+    "judge_timeout_s": 180,
+    "judge_extra_body": {
+      "reasoning": {"effort": "none"}
+    }
   },
   "metrics": {
     "cmcs_lambda": 1.0,

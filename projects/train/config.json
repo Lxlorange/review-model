@@ -22,7 +22,7 @@
   "seed": 42,
   "preprocessing_num_workers": 4,
   "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-716",
-  "predict_output_dir": "/data//review-sft/data/runs/test",
+  "predict_output_dir": "/data//review-sft/data/runs/tests",
   "eval_resume_run_dir": null,
   "eval_gpu_ids": [0,1],
   "eval_max_model_len": 32768,

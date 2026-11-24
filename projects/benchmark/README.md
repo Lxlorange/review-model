@@ -4,7 +4,7 @@
 
 ## L1：test.jsonl 单题模型评估
 
-训练侧配置在 `projects/train/config.json`：`clean_dir/test.jsonl`、Base 模型、`checkpoint-700` adapter、`eval_gpu_ids`、上下文长度和 `predict_output_dir`。每次预测在 `/data//review-sft/data/runs/test/pred_YYMMDDHHMM` 新建目录，逐条写 `test_base.jsonl` 和 `test_lora.jsonl`；末尾补齐 loss 并将 manifest 设为 `complete`。
+训练侧配置在 `projects/train/config.json`：`clean_dir/test.jsonl`、Base 模型、`checkpoint-700` adapter、`eval_gpu_ids`、上下文长度和 `predict_output_dir`。每次预测在 `/data//review-sft/data/runs/tests/pred_YYMMDDHHMM` 新建目录，逐条写 `test_base.jsonl` 和 `test_lora.jsonl`；末尾补齐 loss 并将 manifest 设为 `complete`。
 
 ```bash
 python -m projects.train.evaluate
@@ -14,7 +14,7 @@ python -m projects.train.evaluate
 
 ```json
 "l1": {
-  "prediction_run_dir": "/data//review-sft/data/runs/test/pred_2611161135"
+  "prediction_run_dir": "/data//review-sft/data/runs/tests/pred_2611161135"
 }
 ```
 

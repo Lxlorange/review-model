@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -20,13 +21,34 @@ conclusion_same 表示整体有无问题的结论一致。same_dimension 表示�
 不同错误不要为提高匹配率而配对。"""
 
 
-def parse_answer(text: str | None) -> dict[str, Any] | None:
+def extract_json(text: str | None) -> Any | None:
     if not isinstance(text, str):
         return None
     try:
-        value = json.loads(text)
+        return json.loads(text.strip())
     except json.JSONDecodeError:
-        return None
+        pass
+    for block in re.findall(r"```(?:json)?\s*(.*?)```", text, flags=re.S):
+        try:
+            return json.loads(block.strip())
+        except json.JSONDecodeError:
+            continue
+    decoder = json.JSONDecoder()
+    found = None
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            found = value
+    return found
+
+
+def parse_answer(text: str | None) -> dict[str, Any] | None:
+    value = extract_json(text)
     if not isinstance(value, dict) or not isinstance(value.get("findings"), list):
         return None
     return value
@@ -41,10 +63,15 @@ def response_text(data: dict[str, Any]) -> str:
         return data["output_text"]
     parts = []
     for item in data.get("output", []):
-        if isinstance(item, dict):
-            for part in item.get("content", []):
-                if isinstance(part, dict) and isinstance(part.get("text"), str):
-                    parts.append(part["text"])
+        if not isinstance(item, dict) or item.get("type") == "reasoning":
+            continue
+        for part in item.get("content", []):
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") in ("reasoning_text", "summary_text"):
+                continue
+            if isinstance(part.get("text"), str):
+                parts.append(part["text"])
     if not parts:
         raise ValueError("裁判响应没有正文")
     return "".join(parts)
@@ -101,12 +128,18 @@ class Judge:
         parsed = urllib.parse.urlsplit(base)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         url = base if base.endswith("/responses") else base + "/responses"
-        body = json.dumps({
+        body_fields = {
             "model": self.config["judge_model"], "instructions": self.instructions,
             "input": json.dumps({"reference": gt, "prediction": prediction}, ensure_ascii=False),
             "temperature": 0,
             "max_output_tokens": int(self.config["judge_max_output_tokens"]),
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        extra = self.config.get("judge_extra_body") or {}
+        if isinstance(extra, dict):
+            for key, value in extra.items():
+                if key not in ("model", "instructions", "input"):
+                    body_fields[key] = value
+        body = json.dumps(body_fields, ensure_ascii=False).encode("utf-8")
         headers = {
             "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json",
             "Accept": "application/json, text/plain, */*",
@@ -154,9 +187,12 @@ class Judge:
                 {"conclusion_same": False, "matches": [], "reason": "只有一方有 finding"},
                 len(gf), len(pf))}
         response, raw = self._request(gt, prediction)
+        verdict = extract_json(raw)
+        if verdict is None:
+            raise ValueError(f"裁判响应无效: 无法解析 JSON; raw={raw[:500]}")
         try:
-            verdict = validate(json.loads(raw), len(gf), len(pf))
-        except (json.JSONDecodeError, ValueError) as exc:
+            verdict = validate(verdict, len(gf), len(pf))
+        except ValueError as exc:
             raise ValueError(f"裁判响应无效: {str(exc)}; raw={raw[:500]}") from exc
         return {"source": "dsv4f", "verdict": self._qualify_l2(verdict, gf, pf),
                 "judge_response_id": response.get("id"), "judge_raw": raw}
