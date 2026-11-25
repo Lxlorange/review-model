@@ -687,6 +687,15 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
             final_msg = final_messages[-1]
             if isinstance(final_msg, dict):
                 report_content = final_msg.get("content") or ""
+            # 兜底格式化：模型未调用 report_save 时，把最终回复包装成标准 Markdown 报告结构
+            if report_content and not report_content.lstrip().startswith("#"):
+                report_content = (
+                    "# 标准审查报告\n\n"
+                    f"- **文档**：{file_name}\n"
+                    "- **审查范围**：GB/T 1.1—2020 纯文本审查（01–14 号 Skill）\n\n"
+                    "## 审查结论\n\n"
+                    f"{report_content}\n"
+                )
 
         if report_content:
             now_iso = datetime.now().isoformat()

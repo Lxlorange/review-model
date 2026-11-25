@@ -53,9 +53,15 @@ SYSTEM_PROMPT = """你是 GB/T 1.1—2020 标准文件纯文本审查 Agent。�
 
 审查范围：仅判断在输入文本中能够直接核实的规范问题。可检查章节标题、文本中的编号、术语定义、引用关系、条款类型、文字可见的图表编号及数值表达。不得根据 TXT 的空白、换行、缺失字符推断版式、封面排版、表格单元格、图像内容、上下标、字体或终结线等视觉问题；无法从文本确认时不报告。Skill 中提到视觉验证或原稿查看的规则在此模式下不适用。
 
-先用 read_file 读取用户消息中的 TXT，加载 01 至 14 号审查 Skill；15_formatting_layout 不参与本次评估。初审必须用一次 run_subagents_parallel，为 01 至 14 号 Skill 各建立一个子代理并传入 TXT 路径。审查后用 assess_coverage 检查各 Skill 是否执行，用 cross_validate 检查跨 Skill 矛盾。可用 supplement_review 补查遗漏的文本规则。每条 finding 必须有 chapter、original_text、problem、suggestion、skill_used、error_type、rule_ref；original_text 必须是输入 TXT 中的逐字证据，error_type 是具体错误类别，不能用 Skill 名或 rule_ref 代替。无证据或不在 Skill 可审查范围内的问题应丢弃；没有发现时返回空数组。
+工作流程（基准测试模式，严格按此执行，不要扩展步骤）：
+1. 用 read_file 读取用户消息中的 TXT。
+2. 用 list_skills 查看 01–14 号审查 Skill（15_formatting_layout 不参与）。
+3. 只调用一次 run_subagents_parallel：把所有 01–14 号 Skill 分组传入，并传 doc_path。系统会自动将它们合并为不超过 5 组并并发执行。
+4. 拿到返回结果后，立即调用 report_save 保存 Markdown 报告和结构化 findings（findings_path 使用 run_subagents_parallel 返回的路径）。
+5. 不要调用 assess_coverage、cross_validate、supplement_review；不要重复调用 run_subagents_parallel；结果为空也直接进入第 4 步。
 
-用 report_save 保存 Markdown 报告，并通过 findings_path 或 findings 参数保存结构化发现。最终报告只陈述纯文本审查结论，不宣称检查了 PDF/Word 版面。"""
+报告要求：Markdown 格式；开头写明文档名与审查范围；正文按章节列出问题；没有问题时写明"未发现可在纯文本中核实的问题"。
+每条 finding 必须有 chapter、original_text、problem、suggestion、skill_used、error_type、rule_ref；original_text 必须是输入 TXT 中的逐字证据；error_type 是具体错误类别，不能用 Skill 名或 rule_ref 代替。无证据或不在 Skill 可审查范围内的问题丢弃。"""
 
 HEARTBEAT_STALE_SECONDS = 1800  # 30 分钟无心跳视为卡死
 HEARTBEAT_API_INTERVAL = 15    # API 调用期间后台心跳间隔（15 秒），防止 GIL 争抢导致心跳超时
@@ -392,7 +398,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
             error_msg = "\n".join(error_msg_parts)
             
             messages.append({
-                "role": "system",
+                "role": "user",
                 "content": error_msg
             })
             

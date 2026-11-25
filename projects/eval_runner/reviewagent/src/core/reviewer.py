@@ -67,7 +67,7 @@ def review_finding_single(finding: dict, doc_content: str, key_index: int = 0, s
         actual_seed = seed if seed is not None else 42
         response = client.chat.completions.create(
             model=model, messages=messages, temperature=0, seed=actual_seed,
-            response_format={"type": "json_object"},
+            max_tokens=1024,
         )
         content = response.choices[0].message.content
         try:

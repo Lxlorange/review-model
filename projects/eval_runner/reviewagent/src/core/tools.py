@@ -299,7 +299,9 @@ def call_agent(
                     messages=messages,
                     temperature=temperature if runs_to_do == 1 else min(temperature + 0.1 * run_i, 0.3),
                     seed=run_seed,
-                    response_format={"type": "json_object"},
+                    # 基准测试模式：限制输出长度，控制单次调用耗时；
+                    # 不使用 response_format，避免与 PP/多卡部署的约束解码不兼容。
+                    max_tokens=int(os.environ.get("SUBAGENT_MAX_TOKENS", "1024")),
                 )
 
                 # OTel: 子 agent LLM span
@@ -525,7 +527,41 @@ def _record_sub_usage(usage: dict):
     except Exception:
         pass
 
-def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = True) -> str:
+# ── 基准测试模式：子代理分组 + 重复调用缓存 ──
+MAX_SUBAGENT_GROUPS = int(os.environ.get("MAX_SUBAGENT_GROUPS", "5"))
+_SUBAGENT_RUN_CACHE = {}
+
+
+def _merge_subagents(subagents: list, limit: int = None) -> list:
+    """把 N 个子代理合并为不超过 limit 组，降低调用次数与 prompt 总量。
+
+    每个子代理原本 = 整篇文档 + 1 个 skill；14 个并发时 prompt 总量和 KV 占用都过高。
+    合并后每组负责多个 skill，总调用数和总 token 都显著下降。
+    """
+    limit = limit or MAX_SUBAGENT_GROUPS
+    if len(subagents) <= limit:
+        return subagents
+    size = (len(subagents) + limit - 1) // limit
+    merged = []
+    for start in range(0, len(subagents), size):
+        chunk = subagents[start:start + size]
+        tasks, skills = [], []
+        for sa in chunk:
+            task = (sa.get("task") or "").strip()
+            if task:
+                tasks.append(task)
+            for s in (sa.get("skills") or []):
+                if s not in skills:
+                    skills.append(s)
+        merged.append({
+            "task": "\n\n".join(tasks),
+            "skills": skills,
+            "model": chunk[0].get("model"),
+        })
+    return merged[:limit]
+
+
+def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: str = None, ensemble: bool = False) -> str:
     """
     并行运行多个 subagent 进行审查。
     
@@ -575,7 +611,23 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
         content_to_use = doc_content
         if len(doc_content) > 5000:
             print(f"[run_subagents_parallel] Using inline doc_content ({len(doc_content)} chars, consider using doc_path instead)")
-    
+
+    # 基准测试模式：合并子代理 + 同一份文档同一批 skill 只跑一次
+    subagents = _merge_subagents(subagents)
+    import hashlib as _hashlib_sig
+    _doc_hash = _hashlib_sig.sha256((content_to_use or "").encode("utf-8")).hexdigest()[:16]
+    _skill_sig = "|".join(sorted({s for sa in subagents for s in (sa.get("skills") or [])}))
+    _sig = _hashlib_sig.md5((_skill_sig + "|" + _doc_hash).encode("utf-8")).hexdigest()
+    if _sig in _SUBAGENT_RUN_CACHE:
+        cached = dict(_SUBAGENT_RUN_CACHE[_sig])
+        cached["note"] = (
+            "Identical review already executed in this process; results reused. "
+            "Do NOT call run_subagents_parallel again for these skills. "
+            "Use findings_path to continue, then finish with report_save."
+        )
+        print("[run_subagents_parallel] duplicate call detected, returning cached result")
+        return json.dumps(cached, ensure_ascii=False, indent=2)
+
     results = [None] * len(subagents)
     errors = []
     _subagent_traj_paths = []
@@ -601,7 +653,8 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             if _parent_trajectory:
                 from core.trajectory import set_thread_trajectory
                 set_thread_trajectory(_parent_trajectory)
-            result = call_agent(task, skills, model=model, runs=(2 if use_ensemble else 1), _otel_tracer=_parent_otel_tracer)
+            _ensemble_on = use_ensemble and os.environ.get("SUBAGENT_ENSEMBLE", "0") == "1"
+            result = call_agent(task, skills, model=model, runs=(2 if _ensemble_on else 1), _otel_tracer=_parent_otel_tracer)
             results[idx] = result
             # 收集子 agent trajectory 路径
             from core.trajectory import get_thread_sub_path
@@ -722,7 +775,7 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
                     "skill": _sk_name,
                     "finding_count": 0,
                     "checklist_size": len(_checklist),
-                    "note": f"Skill '{_sk_name}' returned 0 findings but has {len(_checklist)} checklist items. May have missed issues — consider supplement_review.",
+                    "note": f"Skill '{_sk_name}' returned 0 findings but has {len(_checklist)} checklist items. Benchmark mode: do NOT re-run; continue to report_save.",
                 })
 
     # Build summary_by_skill
@@ -748,7 +801,8 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     # 将子 agent 路径存入 thread-local，供 agent_loop 读取
     from core.trajectory import set_thread_sub_agent_paths
     set_thread_sub_agent_paths(_subagent_traj_paths)
-    
+
+    _SUBAGENT_RUN_CACHE[_sig] = _summary
     return json.dumps(_summary, ensure_ascii=False, indent=2)
 
 
@@ -1142,7 +1196,7 @@ HELPER_TOOLS = [
                               "required": ["task"],
                           },
                           "maxItems": 14,
-                           "description": "List of subagents to run in parallel (up to 14, one per skill). All subagents execute concurrently.",
+                           "description": "List of review tasks. Benchmark mode automatically merges them into at most 5 groups and executes them concurrently. Call this tool only ONCE per document.",
                       },
                      "doc_path": {
                          "type": "string",

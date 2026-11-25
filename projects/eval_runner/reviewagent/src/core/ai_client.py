@@ -233,7 +233,7 @@ class ChatCompletions:
             
             for retry_count in range(max_retries_per_key + 1):
                 try:
-                    with httpx.Client(timeout=600.0, trust_env=False) as http_client:
+                    with httpx.Client(timeout=1800.0, trust_env=False) as http_client:
                         response = http_client.post(
                             url,
                             headers=headers,
