@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .common import (
-    append_jsonl, fingerprint, load_test, read_env, read_jsonl, settings, write_json,
+    append_jsonl, fingerprint, load_inputs, read_env, read_jsonl, settings, write_json,
 )
 from .judge import Judge, parse_answer
 from .metrics import counts as reference_counts, summary as reference_summary
@@ -22,7 +22,8 @@ def evaluate_one(gt_text: str, result: dict[str, Any], judge: Judge) -> dict[str
     base = {
         "run_id": result["run_id"], "sample_id": result["sample_id"],
         "judge_id": judge.judge_id,
-        "source_line": result["source_line"], "meta": result["meta"],
+        "source_file": result["source_file"], "source_line": result["source_line"],
+        "meta": result["meta"],
         "prompt_tokens": result.get("prompt_tokens"),
         "loss": result.get("loss"), "loss_status": result.get("loss_status"),
         "target_tokens": result.get("target_tokens"),
@@ -62,7 +63,7 @@ def evaluate_one(gt_text: str, result: dict[str, Any], judge: Judge) -> dict[str
                 m["same_error_type"] and m["same_location_issue"] and m["same_fix_effect"]
                 for m in matches),
             "full_match": full}
-    scored["reference_counts"] = reference_counts(scored, require_dimension=False)
+    scored["reference_counts"] = reference_counts(scored)
     return scored
 
 
@@ -171,12 +172,12 @@ def main() -> None:
     if run_state.get("status") != "complete":
         raise ValueError("指定运行尚未完成；请等待 train.evaluate 完成")
     run_config = run_state.get("config")
-    if not isinstance(run_config, dict) or not run_config.get("test_file"):
-        raise ValueError("指定运行的 manifest 缺少 test_file")
+    if not isinstance(run_config, dict) or not run_config.get("test_files"):
+        raise ValueError("指定运行的 manifest 缺少 test_files")
     run_id = run_state.get("run_id")
     if fingerprint(run_config) != run_id:
         raise ValueError("指定运行的 test 文件内容或运行配置已改变")
-    rows = load_test(Path(run_config["test_file"]))
+    rows, _ = load_inputs(run_config["test_files"])
     generated = {}
     for name in ("base", "lora"):
         records = read_jsonl(output_dir / f"test_{name}.jsonl")
@@ -189,13 +190,12 @@ def main() -> None:
     base, lora = evaluated["base"], evaluated["lora"]
     paired = [i for i in range(len(rows)) if base[i]["judge_status"] == lora[i]["judge_status"] == "ok"]
     report = {
-        "run_id": run_id, "test_file": run_config["test_file"],
+        "run_id": run_id, "test_files": run_config["test_files"],
         "adapter_name_or_path": run_config["adapter_name_or_path"],
         "judge_model": config["judge"]["judge_model"],
         "base": summary(base), "lora": summary(lora),
         "reference_metrics": {
-            name: reference_summary(items, level="L1_GT", parameters=config["metrics"],
-                                    require_dimension=False)
+            name: reference_summary(items, parameters=config["metrics"])
             for name, items in evaluated.items()
         },
         "paired_judged": len(paired),
@@ -211,17 +211,26 @@ def main() -> None:
     lora_loss = report["lora"]["mean_gt_token_loss"]
     report["lora_minus_base_gt_token_loss"] = lora_loss - base_loss if base_loss is not None and lora_loss is not None else None
     write_json(output_dir / "report.json", report)
-    lines = ["# Base / LoRA 对 GT 的评估", "", f"样本数：{len(rows)}；共同有效裁判：{len(paired)}", ""]
+    lines = ["# Base / LoRA 对 GT 的评估", "", f"样本数：{len(rows)}；共同有效裁判：{len(paired)}", "",
+             "输入文件：" + "、".join(Path(path).name for path in run_config["test_files"])]
     for name in ("base", "lora"):
         item = report[name]
-        lines.extend([f"## {name}", "",
+        lines.extend(["", f"## {name}", "",
                       f"- GT token loss：{item['mean_gt_token_loss']}",
                       f"- 语义完全一致率（有效裁判）：{item['full_match_rate_judged']}",
                       f"- 结论一致率：{item['conclusion_same_rate']}",
                       f"- finding 完整匹配 F1：{item['findings']['complete_finding']['f1']}",
-                      f"- 裁判覆盖率：{item['judge_coverage']}", ""])
+                      f"- 裁判覆盖率：{item['judge_coverage']}"])
     lines.extend([f"配对改进：{report['paired_lora_improved']}；配对退化：{report['paired_lora_regressed']}",
-                  "", "## 单题 GT 指标", ""])
+                  "", "## 按输入文件", ""])
+    for path in run_config["test_files"]:
+        name = Path(path).name
+        for model in ("base", "lora"):
+            group = [row for row in evaluated[model] if Path(row["source_file"]).name == name]
+            item = reference_summary(group, parameters=config["metrics"])
+            lines.append(f"- {name} {model}: 样本={item['total_units']}，"
+                         f"CMCS_L1_GT={item['cmcs_l1_gt']}，Diagnosis F1={item['diagnosis_f1']}")
+    lines.extend(["", "## 单题 GT 指标", ""])
     for name in ("base", "lora"):
         item = report["reference_metrics"][name]
         lines.append(

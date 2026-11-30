@@ -1,4 +1,4 @@
-"""Reference-relative diagnosis and repair metrics shared by L1 and L2."""
+"""Reference-relative diagnosis and repair metrics for L1."""
 
 from __future__ import annotations
 
@@ -17,14 +17,13 @@ def f1(precision: float | None, recall: float | None) -> float | None:
     return 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
 
-def counts(row: dict[str, Any], *, require_dimension: bool) -> dict[str, int]:
+def counts(row: dict[str, Any]) -> dict[str, int]:
     """One-to-one match counts; a repair may pass despite a wrong type label."""
     if row["judge_status"] != "ok":
         raise ValueError("只能统计有效裁判行")
     matches = row["verdict"]["matches"]
     same_issue = [match for match in matches if match["same_location_issue"]]
-    diagnosis = [match for match in same_issue if match["same_error_type"] and
-                 (not require_dimension or match["same_dimension"])]
+    diagnosis = [match for match in same_issue if match["same_error_type"]]
     repaired = [match for match in same_issue if match["same_fix_effect"]]
     return {
         "g": int(row["gt_findings"]),
@@ -35,17 +34,14 @@ def counts(row: dict[str, Any], *, require_dimension: bool) -> dict[str, int]:
     }
 
 
-def summary(
-    rows: list[dict[str, Any]], *, level: str, parameters: dict[str, Any],
-    require_dimension: bool,
-) -> dict[str, Any]:
+def summary(rows: list[dict[str, Any]], parameters: dict[str, Any]) -> dict[str, Any]:
     lam = float(parameters["cmcs_lambda"])
     alpha = float(parameters["cmcs_alpha"])
     beta = float(parameters["cmcs_beta"])
     if lam < 0 or not 0 <= alpha <= 1 or beta <= 0:
         raise ValueError("CMCS 参数要求 lambda>=0、0<=alpha<=1、beta>0")
     valid = [row for row in rows if row["judge_status"] == "ok"]
-    per_unit = [counts(row, require_dimension=require_dimension) for row in valid]
+    per_unit = [counts(row) for row in valid]
     g = sum(item["g"] for item in per_unit)
     p = sum(item["p"] for item in per_unit)
     d = sum(item["D"] for item in per_unit)
@@ -63,9 +59,9 @@ def summary(
     negative = [item for item in per_unit if item["g"] == 0]
     status = Counter(row["judge_status"] for row in rows)
     return {
-        "metric_name": f"CMCS_{level}",
-        "unit": "test_question" if level == "L1_GT" else "document",
-        "reference": "test_jsonl_assistant" if level == "L1_GT" else "dsv4f_review",
+        "metric_name": "CMCS_L1_GT",
+        "unit": "test_question",
+        "reference": "test_jsonl_assistant",
         "total_units": len(rows), "judged_units": len(valid),
         "judge_coverage": divide(len(valid), len(rows)),
         "status_counts": dict(sorted(status.items())),
@@ -75,7 +71,7 @@ def summary(
         "diagnosis_f1": f1(dp, dr),
         "correction_precision": cp, "corrected_coverage": cc,
         "correction_f1": f1(cp, cc), "conditional_acceptance_rate": divide(a, m),
-        f"cmcs_{level.lower()}": divide(cmcs_sum, g),
+        "cmcs_l1_gt": divide(cmcs_sum, g),
         "positive_units": len(positive), "negative_units": len(negative),
         "negative_reference_alarm_rate": divide(
             sum(item["p"] > 0 for item in negative), len(negative)),

@@ -35,4 +35,4 @@ python -m projects.eval_runner.run_baseline --profile lora
 python -m projects.eval_runner.run_baseline --profile dsv4f
 ```
 
-也可以进入 `projects/eval_runner/` 后运行 `python run_baseline.py --profile qwen`。中断后对同一模型加 `--resume` 继续。运行记录分别写入 `data/runs/eval/<profile>/`；Benchmark L2 输入写入 `data/runs/benchmark_l2/accept_standard/{base,lora,dsv4f}_review/`。要重新跑同一批文档，请先在 `config.json` 为 `benchmark_export_root` 指定新的目录，避免覆盖旧结果。随后将 `projects/benchmark/config.json` 的 `l2.input_root` 指向同一个 L2 输入根目录。
+也可以进入 `projects/eval_runner/` 后运行 `python run_baseline.py --profile qwen`。中断后对同一模型加 `--resume` 继续。运行记录写入 `data/runs/eval/<profile>/`。要重新跑同一批文档，换一个新的 `--stamp` 或先移走旧目录。整篇报告供人工测试与灰度测试使用，不进入 benchmark 自动评分。

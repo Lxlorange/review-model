@@ -2,18 +2,9 @@
   "l1": {
     "prediction_run_dir": null
   },
-  "l2": {
-    "input_root": null,
-    "output_dir": "/data//review-sft/data/runs/benchmark_l2",
-    "folders": {
-      "base": "base_review",
-      "lora": "lora_review",
-      "dsv4f": "dsv4f_review"
-    }
-  },
   "judge": {
     "judge_api_base": "https:///gateway/v1",
-    "judge_model": "deepseek-v4.1-flash-1017",
+    "judge_model": "qwen3.8-max",
     "judge_max_output_tokens": 16384,
     "judge_request_interval_s": 1.0,
     "judge_max_retries": 4,

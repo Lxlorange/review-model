@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from projects.benchmark.common import (
-    append_jsonl, fingerprint, load_test, prediction_run_dir, read_jsonl, write_json,
+    append_jsonl, fingerprint, load_inputs, prediction_run_dir, read_jsonl, write_json,
 )
 
 
@@ -23,7 +23,7 @@ def evaluation_settings() -> dict[str, Any]:
     path = Path(__file__).with_name("config.json")
     train = json.loads(path.read_text(encoding="utf-8"))
     config = {
-        "test_file": str(Path(train["clean_dir"]) / "test.jsonl"),
+        "test_files": train["eval_test_files"],
         "model_name_or_path": train["model_name_or_path"],
         "adapter_name_or_path": train["adapter_name_or_path"],
         "gpu_ids": train["eval_gpu_ids"],
@@ -178,7 +178,8 @@ def generation_stage(
         if index >= len(published):
             provisional = {
                 "run_id": run_id, "sample_id": row["sample_id"],
-                "source_line": row["source_line"], "meta": row["meta"],
+                "source_file": row["source_file"], "source_line": row["source_line"],
+                "meta": row["meta"],
                 "loss": None, "loss_status": "pending",
                 **{key: value for key, value in result.items() if key != "sample_id"},
             }
@@ -201,6 +202,7 @@ def merge(
             if row["sample_id"] != loss["sample_id"] or row["sample_id"] != generated["sample_id"]:
                 raise ValueError("loss 和生成输出的 sample_id 未对齐")
             result = {"run_id": run_id, "sample_id": row["sample_id"],
+                      "source_file": row["source_file"],
                       "source_line": row["source_line"], "meta": row["meta"],
                       **{k: v for k, v in loss.items() if k != "sample_id"},
                       **{k: v for k, v in generated.items() if k != "sample_id"}}
@@ -250,7 +252,7 @@ def main() -> None:
     adapter = Path(config["adapter_name_or_path"])
     if not adapter.is_dir():
         raise FileNotFoundError(f"LoRA checkpoint 不存在: {adapter}")
-    test_file = Path(config["test_file"])
+    test_files = config["test_files"]
     run_id = fingerprint(config)
     output_dir = prediction_run_dir(config)
     print(f"本次输出目录: {output_dir}", flush=True)
@@ -264,7 +266,8 @@ def main() -> None:
             raise ValueError("续跑目录已有未标记的 JSONL；请检查 eval_resume_run_dir")
     write_json(manifest, {"run_id": run_id, "status": "running", "config": config})
 
-    rows = load_test(test_file)
+    rows, test_file_records = load_inputs(test_files)
+    print(f"输入：{'、'.join(Path(p).name for p in test_files)}，共 {len(rows)} 条", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(config["model_name_or_path"], trust_remote_code=True)
     prepare(rows, tokenizer)
     max_len = int(config["max_model_len"])
@@ -314,7 +317,9 @@ def main() -> None:
     torch.cuda.empty_cache()
     merge(rows, base_loss, base_generated, output_dir / "test_base.jsonl", run_id)
     merge(rows, lora_loss, lora_generated, output_dir / "test_lora.jsonl", run_id)
-    write_json(manifest, {"run_id": run_id, "status": "complete", "config": config})
+    manifest_record = {"run_id": run_id, "status": "complete", "config": config,
+                       "inputs": test_file_records}
+    write_json(manifest, manifest_record)
     print(f"完成: {output_dir / 'test_base.jsonl'}; {output_dir / 'test_lora.jsonl'}")
 
 

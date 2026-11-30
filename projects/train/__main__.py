@@ -50,6 +50,9 @@ def validate_config(config, require_model=False):
         raise ValueError("adapter_name_or_path 必须是字符串")
     if "predict_output_dir" in config and not isinstance(config["predict_output_dir"], str):
         raise ValueError("predict_output_dir 必须是字符串")
+    files = config.get("eval_test_files")
+    if not isinstance(files, list) or not files or any(not isinstance(item, str) or not item.strip() for item in files):
+        raise ValueError("eval_test_files 必须是非空字符串列表")
 
 
 def prepare(config):

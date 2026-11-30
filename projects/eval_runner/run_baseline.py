@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""从同目录的 TXT 清单运行审查，并按模型导出 L2 报告。
+"""从清单运行审查，结果写入 data/runs/eval/<profile>/。
 
 上传 projects/eval_runner 与 data/inputs/review 后，可从仓库根目录运行：
 python -m projects.eval_runner.run_baseline --profile qwen
@@ -21,7 +21,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from runner.client import run_all  # noqa: E402
-from runner.benchmark_export import BenchmarkExporter  # noqa: E402
 from runner.store import RunStore, job_key  # noqa: E402
 
 
@@ -94,7 +93,7 @@ def load_docs(split_path, limit):
 
 def main():
     cfg = load_config()
-    parser = argparse.ArgumentParser(description="三模型 TXT 审查及 L2 报告导出")
+    parser = argparse.ArgumentParser(description="TXT 整篇审查运行")
     parser.add_argument("--profile", choices=sorted(cfg["profiles"]), default=cfg["default_profile"])
     parser.add_argument("--split", default=cfg["split"])
     parser.add_argument("--limit", type=int, default=None)
@@ -128,23 +127,6 @@ def main():
     if args.resume and not stamp:
         latest = max((p for p in store_root.glob("*") if p.is_dir()), key=lambda p: p.name, default=None)
         stamp = latest.name if latest else None
-    export_root = cfg.get("benchmark_export_root")
-    exporter = None
-    if export_root:
-        export_root = Path(export_root)
-        if not export_root.is_absolute():
-            export_root = ROOT / export_root
-        role = cfg["profiles"][args.profile].get("benchmark_role")
-        if not role:
-            raise SystemExit(f"profiles.{args.profile} 缺少 benchmark_role")
-        exporter = BenchmarkExporter(export_root, role)
-        if not args.resume:
-            existing = [doc.doc_id for doc in docs if (exporter.folder / f"{doc.doc_id}.json").exists()]
-            if existing:
-                raise SystemExit(
-                    f"L2 已有 {len(existing)} 份 {role} 报告，例如 {existing[0]}；"
-                    "如需接续请使用 --resume 和原 --stamp，重新评估请换 benchmark_export_root"
-                )
     store = RunStore(store_root, stamp=stamp)
     skip = set()
     if args.resume:
@@ -155,18 +137,12 @@ def main():
                 continue
             if (job.get("status") == "completed" and job.get("parsed")
                     and not job.get("error") and job.get("report_path")):
-                if exporter:
-                    exporter.export(job)
                 skip.add(key)
     print(f"输出 {store.root}  已完成跳过 {len(skip)}", flush=True)
-    jobs = run_all([endpoint], docs, cfg["num_runs"], store, cfg["workers"], skip, exporter)
+    jobs = run_all([endpoint], docs, cfg["num_runs"], store, cfg["workers"], skip)
     ok = sum(1 for job in jobs if job.get("parsed"))
     print(f"完成 {len(jobs)} 个，成功 {ok} 个，失败 {len(jobs) - ok} 个", flush=True)
     print(f"报告 {store.root}", flush=True)
-    if exporter:
-        print(f"L2 输入 {exporter.folder}", flush=True)
-        if ok != len(jobs):
-            raise SystemExit("部分审查任务失败，L2 输入尚不完整；修复后用 --resume 继续")
 
 
 if __name__ == "__main__":

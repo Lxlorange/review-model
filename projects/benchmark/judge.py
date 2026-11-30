@@ -16,8 +16,9 @@ INSTRUCTIONS = """你是标准审查报告的一致性裁判。只比较给定�
 同一错误允许不同措辞；问题描述和修改建议允许改写，只要错误类型、定位及具体问题、修改后效果相同。空字符串表示原报告没有提供该信息，不得猜测。
 对 findings 做一对一匹配，索引从 0 开始；一个 finding 只能配一次。只配确实指向同一处具体错误的条目。
 返回严格 JSON 对象，不要 Markdown：
-{"conclusion_same":true,"matches":[{"gt_index":0,"pred_index":0,"same_dimension":true,"same_error_type":true,"same_location_issue":true,"same_fix_effect":true,"reason":"简短原因"}],"reason":"整体判断"}
-conclusion_same 表示整体有无问题的结论一致。same_dimension 表示审查维度一致；same_error_type 表示错误类别一致；same_location_issue 表示位置及具体问题一致；same_fix_effect 表示建议带来的修改效果一致。字段缺失时 same_dimension 为 false。
+{"conclusion_same":true,"matches":[{"gt_index":0,"pred_index":0,"same_error_type":true,"same_location_issue":true,"same_fix_effect":true,"reason":"简短原因"}],"reason":"整体判断"}
+conclusion_same 表示整体有无问题的结论一致。same_error_type 表示错误类别一致；same_location_issue 表示位置及具体问题一致；same_fix_effect 表示建议带来的修改效果一致。
+参照是 test 输入中的真实 GT。该题未给精确位置时，以是否指向同一具体问题判断 same_location_issue；若双方提供位置，位置也须一致。
 不同错误不要为提高匹配率而配对。"""
 
 
@@ -95,7 +96,7 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
             raise ValueError("裁判 match 非一对一")
         used_gt.add(gi)
         used_pred.add(pi)
-        for key in ("same_dimension", "same_error_type", "same_location_issue", "same_fix_effect"):
+        for key in ("same_error_type", "same_location_issue", "same_fix_effect"):
             if type(match.get(key)) is not bool:
                 raise ValueError(f"裁判 match 缺少 {key} 布尔值")
     value["unmatched_gt"] = sorted(set(range(gt_count)) - used_gt)
@@ -104,20 +105,13 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
 
 
 class Judge:
-    def __init__(self, config: dict[str, Any], api_key: str, *, level: str = "l1"):
+    def __init__(self, config: dict[str, Any], api_key: str):
         if not api_key:
             raise ValueError("projects/benchmark/.env 缺少 DS_V4_API_KEY")
         self.config = config
         self.api_key = api_key
-        self.level = level
         self.last_request = 0.0
-        if level == "l1":
-            scope = "参照是 test.jsonl 的真实 GT。该题未给精确位置时，以是否指向同一具体问题判断 same_location_issue；若双方提供位置，位置也须一致。"
-        elif level == "l2":
-            scope = "参照是 DSV4F 的整篇审查报告，只衡量预测与它的一致性，不判断报告是否真的正确。same_location_issue 必须同时满足位置和具体问题一致；任一方缺少位置或问题描述时为 false。任一方缺少维度、错误类型或修改建议时，对应的 same_dimension、same_error_type、same_fix_effect 为 false。"
-        else:
-            raise ValueError(f"不支持的裁判层级: {level}")
-        self.instructions = INSTRUCTIONS + "\n" + scope
+        self.instructions = INSTRUCTIONS
         self.judge_id = hashlib.sha256(json.dumps({
             "config": config,
             "instructions": self.instructions,
@@ -174,11 +168,11 @@ class Judge:
         gf, pf = gt["findings"], prediction["findings"]
         if gt == prediction:
             verdict = {"conclusion_same": True, "matches": [
-                {"gt_index": i, "pred_index": i, "same_dimension": True, "same_error_type": True,
+                {"gt_index": i, "pred_index": i, "same_error_type": True,
                  "same_location_issue": True, "same_fix_effect": True,
                  "reason": "JSON 完全一致"} for i in range(len(gf))],
                 "reason": "JSON 完全一致"}
-            return {"source": "exact", "verdict": self._qualify_l2(validate(verdict, len(gf), len(pf)), gf, pf)}
+            return {"source": "exact", "verdict": validate(verdict, len(gf), len(pf))}
         if not gf and not pf:
             return {"source": "empty_findings", "verdict": validate(
                 {"conclusion_same": True, "matches": [], "reason": "双方均无 finding"}, 0, 0)}
@@ -194,22 +188,5 @@ class Judge:
             verdict = validate(verdict, len(gf), len(pf))
         except ValueError as exc:
             raise ValueError(f"裁判响应无效: {str(exc)}; raw={raw[:500]}") from exc
-        return {"source": "dsv4f", "verdict": self._qualify_l2(verdict, gf, pf),
+        return {"source": "dsv4f", "verdict": verdict,
                 "judge_response_id": response.get("id"), "judge_raw": raw}
-
-    def _qualify_l2(self, verdict: dict[str, Any], reference: list, prediction: list) -> dict[str, Any]:
-        if self.level != "l2":
-            return verdict
-        fields = {
-            "same_location_issue": ("section", "problem_description"),
-            "same_dimension": ("dimension",),
-            "same_error_type": ("error_type",),
-            "same_fix_effect": ("suggested_correction",),
-        }
-        for match in verdict["matches"]:
-            gt = reference[match["gt_index"]]
-            pred = prediction[match["pred_index"]]
-            for flag, required in fields.items():
-                if any(not str(item.get(key, "")).strip() for item in (gt, pred) for key in required):
-                    match[flag] = False
-        return verdict

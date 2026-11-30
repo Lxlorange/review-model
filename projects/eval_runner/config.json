@@ -6,7 +6,6 @@
   "num_runs": 1,
   "context_tokens": 65536,
   "reserve_tokens": 2048,
-  "benchmark_export_root": "data/runs/benchmark_l2/accept_standard",
   "profiles": {
     "qwen": {
       "model_id": "qwen3.8-27b",
@@ -16,7 +15,6 @@
       "max_tokens": 16384,
       "timeout": 600,
       "out": "data/runs/eval/qwen",
-      "benchmark_role": "base",
       "extra_body": {}
     },
     "lora": {
@@ -27,7 +25,6 @@
       "max_tokens": 16384,
       "timeout": 600,
       "out": "data/runs/eval/lora",
-      "benchmark_role": "lora",
       "extra_body": {}
     },
     "dsv4f": {
@@ -39,7 +36,6 @@
       "max_tokens": 16384,
       "timeout": 600,
       "out": "data/runs/eval/dsv4f",
-      "benchmark_role": "dsv4f",
       "extra_body": {}
     }
   }
