@@ -683,19 +683,60 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
             except OSError:
                 logger.warning("读取 report_save 报告 %s 失败，回退到最终回复", saved_report_path)
                 report_path = None
+        # 先计算结构化 findings，报告内容以 findings 为准（避免模型自由发挥导致格式错误/退化）
+        findings = _review_findings(findings, file_content, job_id, key_index=0)
+
+        def _build_report(items: list) -> str:
+            lines = [
+                "# 标准审查报告",
+                "",
+                f"- **文档**：{file_name}",
+                "- **审查范围**：GB/T 1.1—2020 纯文本审查（01–14 号 Skill）",
+                "",
+                "## 问题清单" if items else "## 审查结论",
+                "",
+            ]
+            if not items:
+                lines.append("未发现可在纯文本中核实的问题。")
+                lines.append("")
+                return "\n".join(lines)
+            for idx, item in enumerate(items, 1):
+                if not isinstance(item, dict):
+                    continue
+                chapter = str(item.get("chapter") or "").strip()
+                problem = str(item.get("problem") or "").strip()
+                original = str(item.get("original_text") or "").strip()
+                suggestion = str(item.get("suggestion") or "").strip()
+                rule = str(item.get("rule_ref") or "").strip()
+                lines.append(f"### {idx}. {problem[:60]}")
+                lines.append("")
+                if chapter:
+                    lines.append(f"- **位置**：{chapter}")
+                if original:
+                    lines.append(f"- **问题原文**：{original}")
+                if problem:
+                    lines.append(f"- **存在的问题**：{problem}")
+                if suggestion:
+                    lines.append(f"- **修改建议**：{suggestion}")
+                if rule:
+                    lines.append(f"- **规则依据**：{rule}")
+                lines.append("")
+            return "\n".join(lines)
+
         if not report_path:
-            final_msg = final_messages[-1]
-            if isinstance(final_msg, dict):
-                report_content = final_msg.get("content") or ""
-            # 兜底格式化：模型未调用 report_save 时，把最终回复包装成标准 Markdown 报告结构
-            if report_content and not report_content.lstrip().startswith("#"):
-                report_content = (
-                    "# 标准审查报告\n\n"
-                    f"- **文档**：{file_name}\n"
-                    "- **审查范围**：GB/T 1.1—2020 纯文本审查（01–14 号 Skill）\n\n"
-                    "## 审查结论\n\n"
-                    f"{report_content}\n"
-                )
+            # 模型没有调用 report_save：用 findings 生成确定性报告，不采用模型的自由文本
+            report_content = _build_report(findings)
+        else:
+            # 模型报告存在，但若内容明显退化（超长且重复），改用 findings 生成的报告
+            try:
+                _existing = Path(report_path).read_text(encoding="utf-8")
+                _degenerate = len(_existing) > 8000 and _existing.count(_existing[200:260]) > 3
+                if _degenerate:
+                    report_content = _build_report(findings)
+                    report_path = None
+            except OSError:
+                report_content = _build_report(findings)
+                report_path = None
 
         if report_content:
             now_iso = datetime.now().isoformat()
@@ -710,8 +751,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
                 safe_name = re.sub(r'[^\w\-_.]', '_', file_name)[:80]
                 report_path = REPORTS_DIR / f"{safe_name}_{job_id}.md"
                 report_path.write_text(report_content, encoding="utf-8")
-
-        findings = _review_findings(findings, file_content, job_id, key_index=0)
 
         if not report_path or not report_path.is_file():
             raise RuntimeError("审查报告未生成")

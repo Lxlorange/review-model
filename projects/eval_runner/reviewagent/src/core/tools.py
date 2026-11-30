@@ -289,8 +289,13 @@ def call_agent(
     try:
         base_seed = seed if seed is not None else _get_seed()
         runs_to_do = max(1, runs)
-        
+
+        _prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
+        print(f"[subagent] start skills={skill_tag} prompt_chars={_prompt_chars} "
+              f"runs={runs_to_do} max_tokens={os.environ.get('SUBAGENT_MAX_TOKENS', '2048')}", flush=True)
+
         all_raw_results = []
+        response = None
         for run_i in range(runs_to_do):
             run_seed = int(hashlib.md5(f"{base_seed}_{run_i}".encode()).hexdigest(), 16) % (2**31) if runs_to_do > 1 else base_seed
             try:
@@ -301,7 +306,7 @@ def call_agent(
                     seed=run_seed,
                     # 基准测试模式：限制输出长度，控制单次调用耗时；
                     # 不使用 response_format，避免与 PP/多卡部署的约束解码不兼容。
-                    max_tokens=int(os.environ.get("SUBAGENT_MAX_TOKENS", "1024")),
+                    max_tokens=int(os.environ.get("SUBAGENT_MAX_TOKENS", "2048")),
                 )
 
                 # OTel: 子 agent LLM span
@@ -614,6 +619,8 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
 
     # 基准测试模式：合并子代理 + 同一份文档同一批 skill 只跑一次
     subagents = _merge_subagents(subagents)
+    print(f"[subagents] {len(subagents)} groups after merge: "
+          f"{[sa.get('skills') for sa in subagents]}", flush=True)
     import hashlib as _hashlib_sig
     _doc_hash = _hashlib_sig.sha256((content_to_use or "").encode("utf-8")).hexdigest()[:16]
     _skill_sig = "|".join(sorted({s for sa in subagents for s in (sa.get("skills") or [])}))

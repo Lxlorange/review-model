@@ -58,6 +58,10 @@ def review_document(endpoint, doc, num_runs, store):
     env["API_TIMEOUT_S"] = str(endpoint["timeout"])
     env["TRACE_CONSOLE"] = "1"
     env["MODEL_EXTRA_BODY"] = json.dumps(endpoint["extra"], ensure_ascii=False) if endpoint["extra"] else ""
+    # 基准测试模式：默认关闭思考模式（Qwen 模板参数），显著缩短单次调用耗时
+    env["MODEL_CHAT_TEMPLATE_KWARGS"] = json.dumps(
+        {"enable_thinking": False}, ensure_ascii=False
+    )
     env["MODEL_API_STYLE"] = endpoint["api_style"]
     env["MODEL_TIMEOUT_S"] = str(endpoint["timeout"])
     env["MODEL_EXTRA_HEADERS"] = json.dumps(endpoint["extra_headers"], ensure_ascii=False) if endpoint["extra_headers"] else ""

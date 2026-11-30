@@ -215,8 +215,18 @@ class ChatCompletions:
             except (TypeError, ValueError):
                 pass
 
+        # 基准测试模式：关闭思考模式，避免输出大量推理文本拖慢单次调用
+        _ctk = os.environ.get("MODEL_CHAT_TEMPLATE_KWARGS")
+        if _ctk:
+            try:
+                _parsed_ctk = json.loads(_ctk)
+                if isinstance(_parsed_ctk, dict):
+                    payload["chat_template_kwargs"] = _parsed_ctk
+            except json.JSONDecodeError:
+                pass
+
         keys_attempted = []
-        max_retries_per_key = 2
+        max_retries_per_key = 1
         retry_delay = 2
         
         while True:
@@ -233,12 +243,19 @@ class ChatCompletions:
             
             for retry_count in range(max_retries_per_key + 1):
                 try:
-                    with httpx.Client(timeout=1800.0, trust_env=False) as http_client:
+                    import time as _t
+                    _req_start = _t.time()
+                    _msgs = payload.get("messages") or []
+                    _chars = sum(len(str(m.get("content", ""))) for m in _msgs)
+                    print(f"[api] -> POST attempt {retry_count + 1}/{max_retries_per_key + 1} "
+                          f"messages={len(_msgs)} chars={_chars} max_tokens={payload.get('max_tokens')}", flush=True)
+                    with httpx.Client(timeout=float(os.environ.get("API_TIMEOUT_S") or os.environ.get("MODEL_TIMEOUT_S") or 600), trust_env=False) as http_client:
                         response = http_client.post(
                             url,
                             headers=headers,
                             json=payload,
                         )
+                    print(f"[api] <- {response.status_code} in {_t.time() - _req_start:.1f}s", flush=True)
                     
                     if response.status_code == 200:
                         data = response.json()
@@ -348,7 +365,7 @@ class ChatCompletions:
                     key_short = current_key[:10] if len(current_key) > 10 else current_key
                     
                     if retry_count < max_retries_per_key:
-                        print(f"\033[33m[{timestamp}] [API Timeout] Request timed out, Key: {key_short}..., retry {retry_count + 1}/{max_retries_per_key}...\033[0m")
+                        print(f"\033[33m[{timestamp}] [API Timeout] Request timed out after {time.time() - _req_start:.0f}s, Key: {key_short}..., retry {retry_count + 1}/{max_retries_per_key}...\033[0m")
                         time.sleep(retry_delay)
                         continue
                     else:
