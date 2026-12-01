@@ -168,7 +168,8 @@ def main():
     print(f"输出 {store.root}  已完成跳过 {len(skip)}", flush=True)
     jobs = run_all([endpoint], docs, cfg["num_runs"], store, cfg["workers"], skip,
                    agent=str(agent))
-    stats = summarize(jobs)
+    persisted = store.load_jobs()
+    stats = summarize(persisted or jobs)
     stats.update({"profile": args.profile, "agent": agent.name,
                   "model": endpoint["model"], "stamp": store.root.name})
     store.write_json(f"{store.root.name}.summary.json", stats)

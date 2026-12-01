@@ -10,12 +10,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from legacy.database import (
+from core.database import (
     external_task_heartbeat_db,
     external_task_load_db,
     external_task_save_db,
 )
-from legacy.tools import _load_findings_from_path
+from core.tools import _load_findings_from_path
 from infrastructure.otel_tracer import (
     Tracer,
     assistant_output_to_otlp_json,
@@ -491,10 +491,26 @@ def _semantic_merge_findings(findings: list, key_index: int = 0, seed: int = Non
     return _dedup_group(findings, client, model, key_index, seed)
 
 
+def _is_not_a_problem(finding: dict) -> bool:
+    """子代理有时把「检查通过」也写成 finding，这里按字段判掉。"""
+    suggestion = (finding.get("suggestion") or "").strip()
+    problem = finding.get("problem") or ""
+    error_type = (finding.get("error_type") or "").strip()
+    if suggestion in {"无需修改", "无需修改。", "无", "不涉及修改"}:
+        return True
+    if error_type in {"无问题", "无", "符合", "合规", "通过", "正常"}:
+        return True
+    if "无问题" in problem or "不构成问题" in problem or "判定为误报" in problem:
+        return True
+    return bool(re.search(r"使用正确|格式正确|不构成问题|属正常|本身符合|可接受|无格式问题", problem)) \
+        and not re.search(r"不一致|缺少|缺失|多余|不规范|应改|不符合|未使用|错误|重复|矛盾", problem)
+
+
 def _review_findings(findings: list, doc_content: str, job_id: str, key_index: int = 0, seed: int = None) -> list:
     """Deduplicate and verify findings against the frozen text input."""
     if not findings:
         return []
+    findings = [f for f in findings if not _is_not_a_problem(f)]
     findings = _semantic_merge_findings(findings, key_index=key_index, seed=seed)
     from core.reviewer import review_finding_single
     with ThreadPoolExecutor(max_workers=min(len(findings), 10)) as executor:
@@ -503,8 +519,9 @@ def _review_findings(findings: list, doc_content: str, job_id: str, key_index: i
         for finding, future in zip(findings, futures):
             result = future.result()
             confidence = result.get("review_confidence")
-            if confidence not in {"high", "low"}:
-                raise RuntimeError(f"finding 复核未完成: {result.get('review_note', '')}")
+            # 复核调用失败不丢弃整份结果，标为 unknown 保留，供人工判断
+            if confidence not in {"high", "low", "unknown"}:
+                confidence = "unknown"
             finding["review_confidence"] = confidence
             finding["review_note"] = result.get("review_note", "")
             finding["evidence"] = result.get("evidence", "")
