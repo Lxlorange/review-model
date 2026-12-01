@@ -1,38 +1,62 @@
 # TXT 审查运行器
 
-将整个 `projects/eval_runner/` 上传到服务器的 `review-sft/projects/eval_runner/`。它只依赖本目录中的 `runner/`、`reviewagent/src/`、`reviewagent/skills/`；无需上传旧的 Web API 服务或文档解析器。
+从仓库根目录运行。`eval_runner` 负责调用 agent、落盘记录和对比，不实现审查逻辑。
 
-输入目录固定为：
+## 输入
 
 ```text
-review-sft/
-├── projects/eval_runner/
-└── data/inputs/review/
-    ├── accept_standard.jsonl
-    ├── <doc_id>.txt
-    └── ...
+data/inputs/review/
+├── accept_standard.jsonl
+├── <doc_id>.txt
+└── ...
 ```
 
-清单每行只需 `doc_id` 和 `source_text`，后者是与清单同目录的 TXT 文件名，例如：
+清单每行只需 `doc_id` 和 `source_text`，后者是与清单同目录的 TXT 文件名。
 
-```json
-{"doc_id":"091e3930-4bf1-4c3c-84c5-1943347a536e","source_text":"091e3930-4bf1-4c3c-84c5-1943347a536e.txt"}
+## agent
+
+`--agent` 指定 `projects/` 下的目录，目录中的 `agent.json` 声明实现：
+
+| agent | `implementation` | 实现 |
+| --- | --- | --- |
+| `reviewagent` | `pipeline` | 切分 → 规则检查 → 段落审查 → 合并 → 复核 |
+| `reviewagent_baseline` | `agent_loop` | 第一版 agent 循环，作对照基线 |
+
+`config.json` 的 `agent` 是默认值，命令行可覆盖。
+
+## 运行
+
+```bash
+cp projects/eval_runner/.env.example projects/eval_runner/.env
+# 填入 REVIEW_LLM_API_KEY；DSV4F profile 需要 DS_V4_API_KEY
+
+python -m projects.eval_runner.run_baseline --profile lora --agent reviewagent
+python -m projects.eval_runner.run_baseline --profile lora --agent reviewagent_baseline
 ```
 
-本地 `data/inputs/review/` 已备好 56 份 TXT 和对应清单。该目录被仓库根部 `.gitignore` 忽略，**通过 Git 部署时需要另外上传此目录**。不需要上传 `data/inputs/prod_review/` 的其他内容。
+输出按 `data/runs/eval/<profile>/<agent>/<stamp>/` 分层，每次运行另写一份 `<stamp>.summary.json`，含 token 总用量、成功/失败数与耗时。
 
-在服务器上将 `.env.example` 复制为 `.env` 并填写 `REVIEW_LLM_API_KEY`、`DS_V4_API_KEY`。在 `config.json` 中填写 LoRA 服务的 `base_url` 和 `model`，并按实际服务核对 Qwen 端点。安装依赖：
+`--dry-run` 只列文档；`--resume` 跳过已完成任务；`--stamp` 指定目录名。要重跑同一批文档，换新 `--stamp` 或先移走旧目录。
+
+## 对比
+
+```bash
+python -m projects.eval_runner.compare_runs \
+  --a data/runs/eval/lora/reviewagent_baseline \
+  --b data/runs/eval/lora/reviewagent \
+  --out data/runs/eval/lora/compare.json
+```
+
+分别取 `--a`、`--b` 下最新的 stamp 目录；报告成本（prompt/completion tokens、平均耗时、失败数）与结果重合度。重合度按 `(章节, 问题原文, 问题)` 精确匹配，只反映两套实现是否指向同一处问题，不代表准确率。
+
+## 协议
+
+- 同一 `--split`、同一模型端点，Base 与 LoRA 只在 adapter 上不同。
+- 每次 job 记录 `input_sha256`、`status`、`parsed`、`usage`、`latency_s`、`stats`、`report_path`。
+- 失败任务不静默补齐，保留 `error` 与 `run.log`。
+
+## 依赖
 
 ```bash
 python -m pip install -r projects/eval_runner/requirements.txt
 ```
-
-从 `review-sft/` 根目录执行三个独立审查：
-
-```bash
-python -m projects.eval_runner.run_baseline --profile qwen
-python -m projects.eval_runner.run_baseline --profile lora
-python -m projects.eval_runner.run_baseline --profile dsv4f
-```
-
-也可以进入 `projects/eval_runner/` 后运行 `python run_baseline.py --profile qwen`。中断后对同一模型加 `--resume` 继续。运行记录写入 `data/runs/eval/<profile>/`。要重新跑同一批文档，换一个新的 `--stamp` 或先移走旧目录。整篇报告供人工测试与灰度测试使用，不进入 benchmark 自动评分。

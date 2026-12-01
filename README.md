@@ -8,7 +8,9 @@
 | --- | --- |
 | `projects/sft_data/` | A/B 层数据生成、统一、清洗和 dsv4 复核 |
 | `projects/train/` | LLaMA-Factory LoRA 配置、冻结和检查点选择 |
-| `projects/eval_runner/` | 同协议模型推理与报告 |
+| `projects/reviewagent/` | 当前审查流水线（分段快审 + 确定性规则 + 证据窗口复核） |
+| `projects/reviewagent_baseline/` | 第一版 agent 循环，作对照基线 |
+| `projects/eval_runner/` | 调用 agent、记录成本、对比两次运行 |
 | `projects/benchmark/` | L1 单题 GT 评测与 CMCS 评分 |
 | `data/inputs/` | 送审原文、生产轨迹、已发布标准和规则源文件 |
 | `data/minerU/` | 标准 PDF 的 OCR 缓存 |

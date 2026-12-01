@@ -25,7 +25,7 @@ def _promote(src, dst):
     return str(dst)
 
 
-def review_document(endpoint, doc, num_runs, store):
+def review_document(endpoint, doc, num_runs, store, agent):
     started = time.perf_counter()
     model_id = endpoint["id"]
     data_dir = store.work_dir(model_id, doc.doc_id)
@@ -52,7 +52,12 @@ def review_document(endpoint, doc, num_runs, store):
     env["MODEL_ENABLE_THINKING"] = ""
     env["FORWARD_TARGET_URL"] = ""
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    # 子代理串行执行，避免网关并发限流导致的 403
+    env.setdefault("SUBAGENT_CONCURRENCY", "1")
     env["MODEL_MAX_TOKENS"] = str(endpoint["max_tokens"])
+    env["SEGMENT_MAX_TOKENS"] = str(endpoint["max_tokens"])
+    env["SUBAGENT_MAX_TOKENS"] = str(endpoint["max_tokens"])
     env["MODEL_CONTEXT_TOKENS"] = str(endpoint["context_tokens"])
     env["MODEL_OUTPUT_RESERVE"] = str(endpoint["reserve_tokens"])
     env["API_TIMEOUT_S"] = str(endpoint["timeout"])
@@ -69,7 +74,8 @@ def review_document(endpoint, doc, num_runs, store):
     print(f"开始 {model_id}  {doc.doc_id}", flush=True)
     with log_path.open("w", encoding="utf-8", buffering=1) as log:
         proc = subprocess.Popen(
-            [sys.executable, "-u", str(AGENT_JOB), str(spec_path)],
+            [sys.executable, "-u", str(AGENT_JOB), str(spec_path),
+             "--agent", agent],
             cwd=str(PROJECT_ROOT),
             env=env,
             stdout=subprocess.PIPE,
@@ -104,11 +110,12 @@ def review_document(endpoint, doc, num_runs, store):
         "skills_requested": payload.get("skills_requested") or [],
         "tools": payload.get("tools") or [],
         "thinking_leaked": bool(payload.get("thinking_leaked")),
-        "latency_s": round(time.perf_counter() - started, 3),
         "usage": {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
         },
+        "latency_s": round(time.perf_counter() - started, 3),
+        "stats": payload.get("stats") or {},
         "error": payload.get("error") or "",
         "parsed": payload.get("status") == "completed" and not payload.get("error"),
         "report_path": _promote(payload.get("report_path"), store.report_path(model_id, doc.doc_id)),
@@ -117,7 +124,7 @@ def review_document(endpoint, doc, num_runs, store):
     }
 
 
-def run_all(endpoints, documents, num_runs, store, workers, skip=None):
+def run_all(endpoints, documents, num_runs, store, workers, skip=None, agent=None):
     skip = skip or set()
     jobs = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -126,7 +133,7 @@ def run_all(endpoints, documents, num_runs, store, workers, skip=None):
             for endpoint in endpoints:
                 if job_key(endpoint["id"], doc.doc_id) in skip:
                     continue
-                futures.append(pool.submit(review_document, endpoint, doc, num_runs, store))
+                futures.append(pool.submit(review_document, endpoint, doc, num_runs, store, agent))
         for future in as_completed(futures):
             job = future.result()
             store.save_job(job)

@@ -1,4 +1,5 @@
 {
+  "agent": "reviewagent",
   "default_profile": "qwen",
   "split": "data/inputs/review/accept_standard.jsonl",
   "limit": 0,
@@ -33,10 +34,14 @@
       "model": "deepseek-v4.1-flash-1017",
       "api_key_env": "DS_V4_API_KEY",
       "api_style": "responses",
-      "max_tokens": 16384,
-      "timeout": 600,
+      "max_tokens": 8192,
+      "timeout": 180,
       "out": "data/runs/eval/dsv4f",
-      "extra_body": {}
+      "extra_body": {
+        "reasoning": {
+          "effort": "none"
+        }
+      }
     }
   }
 }

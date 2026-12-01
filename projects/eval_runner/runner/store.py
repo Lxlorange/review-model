@@ -14,6 +14,7 @@ class RunStore:
     def __init__(self, output_root, stamp=None):
         stamp = stamp or datetime.now().strftime("%Y%m%d-%H%M%S")
         self.root = Path(output_root) / stamp
+        self.output_root = Path(output_root)
         self.work = self.root / "_work"
         self.root.mkdir(parents=True, exist_ok=True)
 
