@@ -1,0 +1,30 @@
+{
+  "serve": {
+    "cuda_visible_devices": "2,3",
+    "port": 38089,
+    "host": "127.0.0.1",
+    "tensor_parallel_size": 2,
+    "gpu_memory_utilization": 0.85,
+    "max_model_len": 32768,
+    "max_lora_rank": 8,
+    "model_path": "/data//models/Qwen3.8-27B",
+    "adapter_path": "/data//review-sft/data/runs/outputs/checkpoint-716",
+    "vllm_bin": "/data//lf-env/bin/vllm",
+    "log": "vllm_38089.log"
+  },
+  "client": {
+    "base_url": "http://127.0.0.1:38089/v1",
+    "api_key": "local",
+    "base_model": "qwen38-base",
+    "lora_model": "review-sft-v1",
+    "concurrency": 8,
+    "max_tokens": 2048,
+    "temperature": 0,
+    "timeout_s": 300
+  },
+  "data": {
+    "test": "data/runs/sft/final_v4/test.jsonl",
+    "skill_id": "16_language_expression",
+    "out": "data/runs/diagnostics/exp_a"
+  }
+}

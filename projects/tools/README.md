@@ -1,0 +1,53 @@
+# 诊断与运维脚本
+
+不进生产链路，只用于单次排查与实验。
+
+## serve
+
+按 `config.json` 的 `serve` 段生成 vLLM 启动命令。
+
+```bash
+python -m projects.tools.serve           # 只打印命令，确认参数
+python -m projects.tools.serve --run     # 后台启动，日志写 serve.log
+```
+
+启动前按需改 `config.json`：
+
+| 字段 | 含义 |
+| --- | --- |
+| `serve.cuda_visible_devices` | 使用哪些卡，如 `"2,3"` |
+| `serve.port` | 服务端口，避开已占用的 38080/38088 |
+| `serve.tensor_parallel_size` | 必须与卡数一致 |
+| `serve.adapter_path` | LoRA 适配器目录 |
+| `serve.max_lora_rank` | 必须等于训练时的 rank |
+
+## exp_a
+
+确认某个 Skill 在 base 与 LoRA 上是否恒输出空 findings。
+
+```bash
+python -m projects.tools.exp_a                     # 全部样本
+python -m projects.tools.exp_a --limit 20          # 先试 20 条
+python -m projects.tools.exp_a --skill 04_scope    # 换 Skill
+python -m projects.tools.exp_a --models lora       # 只跑 LoRA
+```
+
+输出 `data.runs/diagnostics/exp_a/`：
+
+- `results_base.jsonl`、`results_lora.jsonl`：逐条记录，含原始响应
+- `summary.json`：关键指标
+
+`summary.json` 里重点看：
+
+| 字段 | 含义 |
+| --- | --- |
+| `gt_positive_pred_nonzero` | GT 有问题、模型也报了 → 有检出 |
+| `gt_negative_pred_nonzero` | GT 正常、模型却报了 → 误报 |
+| `checks_counter` | 模型在 `checks` 里给的结论分布，全为「合规」说明塌缩 |
+
+按 `sample_id` 断点续跑，中断后重跑同一条命令即可。
+
+## 配置
+
+`config.json` 的 `client.api_key` 直接写字符串，读不到任何 `.env`。
+本地 vLLM 不校验密钥，值仅为占位。

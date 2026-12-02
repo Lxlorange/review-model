@@ -8,6 +8,7 @@
 | `benchmark/` | L1 单题 GT 模型评测 |
 | `train/` | LoRA 训练、冻结与检查点选择 |
 | `sft_data/` | A/B 层数据生成与清洗 |
+| `tools/` | 诊断与运维脚本（vLLM 启动、实验），不进生产链路 |
 
 ## 两套 agent 的对比方式
 
