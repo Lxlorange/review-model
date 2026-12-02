@@ -51,3 +51,25 @@ python -m projects.tools.exp_a --models lora       # 只跑 LoRA
 
 `config.json` 的 `client.api_key` 直接写字符串，读不到任何 `.env`。
 本地 vLLM 不校验密钥，值仅为占位。
+
+## exp_c
+
+确定 LoRA 在 16 号上「看到多长的材料才开始报错」的阈值。
+
+```bash
+python -m projects.tools.exp_c                   # 默认 0,1000,2000,3000,5000,7000,10000
+python -m projects.tools.exp_c --lengths 0,2000,6000
+python -m projects.tools.exp_c --models base,lora
+```
+
+材料从 `material_span` 两侧等量扩展，其余 prompt 不变。`0` 表示原样（不做扩展）。
+
+输出 `data.runs/diagnostics/exp_c/`，文件名为 `results_<model>_<target_length>.jsonl`；
+`summary.json` 按长度分档给出：
+
+| 字段 | 含义 |
+| --- | --- |
+| `gt_positive_any_finding` | GT 有问题、模型也报了 |
+| `gt_positive_claims_violation` | GT 有问题、模型在 checks 里判了「违规」 |
+| `gt_negative_any_finding` | GT 正常、模型却报了 |
+| `mean_material_chars` | 实际材料长度，用于确认扩展到位 |

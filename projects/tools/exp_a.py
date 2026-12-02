@@ -11,6 +11,7 @@ results_base.jsonl / results_lora.jsonl / summary.json。
 
 import argparse
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -30,6 +31,8 @@ def call(url: str, key: str, model: str, prompt: str, cfg: dict) -> dict:
         "messages": [{"role": "user", "content": prompt}],
         "temperature": cfg["temperature"],
         "max_tokens": cfg["max_tokens"],
+        # 不关 thinking 时模型会先输出大段推理，JSON 被挤到后面甚至截断
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     request = urllib.request.Request(
         url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -59,24 +62,34 @@ def call(url: str, key: str, model: str, prompt: str, cfg: dict) -> dict:
 
 
 def parse_findings(content: str):
-    """返回 (findings 条数, checks 结果列表, 是否解析成功)。"""
+    """与 reviewagent 的 try_parse_json 一致：先 markdown 块，再找最后一个完整 JSON 对象。"""
     text = content.strip()
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.lower().startswith("json"):
-            text = text[4:]
-    candidates = [text]
-    if "{" in text and "}" in text:
-        candidates.append(text[text.find("{"):text.rfind("}") + 1])
-    for candidate in candidates:
+    for block in re.findall(r"```(?:json)?\s*(.*?)```", text, flags=re.S):
         try:
-            value = json.loads(candidate)
+            value = json.loads(block.strip())
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and isinstance(value.get("findings"), list):
-            results = [item.get("结果") for item in value.get("checks") or [] if isinstance(item, dict)]
-            return len(value["findings"]), results, True
+            return _count(value)
+    decoder = json.JSONDecoder()
+    found = None
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("findings"), list):
+            found = value
+    if found is not None:
+        return _count(found)
     return 0, [], False
+
+
+def _count(value):
+    results = [item.get("结果") for item in value.get("checks") or [] if isinstance(item, dict)]
+    return len(value["findings"]), results, True
 
 
 def load_samples(path: Path, skill_id: str) -> list[dict]:
@@ -135,7 +148,7 @@ def main():
     base_url = client["base_url"].rstrip("/") + "/chat/completions"
     test_path = ROOT / (args.test or data["test"])
     skill_id = args.skill or data["skill_id"]
-    out_dir = ROOT / (args.out or data["out"])
+    out_dir = ROOT / (args.out or data["exp_a_out"])
 
     rows = load_samples(test_path, skill_id)
     if args.limit:

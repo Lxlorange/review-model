@@ -1,6 +1,6 @@
 {
   "serve": {
-    "cuda_visible_devices": "2,3",
+    "cuda_visible_devices": "0,1",
     "port": 38089,
     "host": "127.0.0.1",
     "tensor_parallel_size": 2,
@@ -23,8 +23,16 @@
     "timeout_s": 300
   },
   "data": {
-    "test": "data/runs/sft/final_v4/test.jsonl",
     "skill_id": "16_language_expression",
-    "out": "data/runs/diagnostics/exp_a"
+    "doc_roots": [
+      "data/inputs/standards_gb2020",
+      "data/inputs/prod_review/docs/train",
+      "data/inputs/prod_review/docs/test",
+      "data/inputs/review"
+    ],
+    "exp_a_out": "data/runs/diagnostics/exp_a",
+    "exp_b_out": "data/runs/diagnostics/exp_b",
+    "test": "data/inputs/test.jsonl",
+    "exp_c_out": "data/runs/diagnostics/exp_c"
   }
 }

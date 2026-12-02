@@ -16,6 +16,7 @@ chapter2 为「再往上扩一级」：若 span 在条内，扩到该条所属�
 import argparse
 import json
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -25,6 +26,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "projects/reviewagent/src"))
 CONFIG = Path(__file__).with_name("config.json")
 LOCK = threading.Lock()
 
@@ -38,6 +40,8 @@ def call(url: str, key: str, model: str, prompt: str, cfg: dict) -> dict:
         "messages": [{"role": "user", "content": prompt}],
         "temperature": cfg["temperature"],
         "max_tokens": cfg["max_tokens"],
+        # 不关 thinking 时模型会先输出大段推理，JSON 被挤到后面甚至截断
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     request = urllib.request.Request(
         url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -64,23 +68,34 @@ def call(url: str, key: str, model: str, prompt: str, cfg: dict) -> dict:
 
 
 def parse_findings(content: str):
+    """与 reviewagent 的 try_parse_json 一致：先 markdown 块，再找最后一个完整 JSON 对象。"""
     text = content.strip()
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.lower().startswith("json"):
-            text = text[4:]
-    candidates = [text]
-    if "{" in text and "}" in text:
-        candidates.append(text[text.find("{"):text.rfind("}") + 1])
-    for candidate in candidates:
+    for block in re.findall(r"```(?:json)?\s*(.*?)```", text, flags=re.S):
         try:
-            value = json.loads(candidate)
+            value = json.loads(block.strip())
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and isinstance(value.get("findings"), list):
-            results = [item.get("结果") for item in value.get("checks") or [] if isinstance(item, dict)]
-            return len(value["findings"]), results, True
+            return _count(value)
+    decoder = json.JSONDecoder()
+    found = None
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("findings"), list):
+            found = value
+    if found is not None:
+        return _count(found)
     return 0, [], False
+
+
+def _count(value):
+    results = [item.get("结果") for item in value.get("checks") or [] if isinstance(item, dict)]
+    return len(value["findings"]), results, True
 
 
 def heading_bounds(text: str) -> list[int]:
@@ -110,8 +125,23 @@ def rematerial(prompt: str, material: str) -> str:
     return f"{head}{MATERIAL_MARK}\n{material.strip()}\n"
 
 
-def load_samples(test: Path, skill: str, docs_dir: Path) -> list[dict]:
+def find_doc(doc_id: str, roots: list[Path]) -> Path | None:
+    """在候选目录里找 <doc_id>.txt。"""
+    for root in roots:
+        candidate = root / f"{doc_id}.txt"
+        if candidate.is_file():
+            return candidate
+        if root.is_dir():
+            for sub in root.iterdir():
+                if sub.is_dir() and (sub / f"{doc_id}.txt").is_file():
+                    return sub / f"{doc_id}.txt"
+    return None
+
+
+def load_samples(test: Path, skill: str, roots: list[Path]) -> tuple[list[dict], dict]:
     rows = []
+    stats = {"total_for_skill": 0, "no_span": 0, "no_source": 0, "windows_ok": 0,
+             "missing_docs": []}
     cache: dict[str, str] = {}
     for line in test.open(encoding="utf-8"):
         if not line.strip():
@@ -120,14 +150,25 @@ def load_samples(test: Path, skill: str, docs_dir: Path) -> list[dict]:
         meta = json.loads(record["meta"])
         if meta.get("skill_id") != skill:
             continue
+        stats["total_for_skill"] += 1
         span = meta.get("material_span") or {}
         start, end = span.get("start"), span.get("end")
         doc_id = meta.get("job_id", "")
-        source = docs_dir / f"{doc_id}.txt"
-        if not isinstance(start, int) or not isinstance(end, int) or not source.is_file():
+        if not isinstance(start, int) or not isinstance(end, int):
+            stats["no_span"] += 1
+            continue
+        source_path = find_doc(doc_id, roots)
+        if source_path is None:
+            stats["no_source"] += 1
+            if doc_id not in stats["missing_docs"]:
+                stats["missing_docs"].append(doc_id)
             continue
         if doc_id not in cache:
-            cache[doc_id] = source.read_text(encoding="utf-8")
+            cache[doc_id] = source_path.read_text(encoding="utf-8")
+        text = cache[doc_id]
+        if start >= len(text):
+            stats["no_source"] += 1
+            continue
         answer = json.loads(record["messages"][1]["content"])
         prompt = record["messages"][0]["content"]
         rows.append({
@@ -135,17 +176,29 @@ def load_samples(test: Path, skill: str, docs_dir: Path) -> list[dict]:
             "doc_id": doc_id,
             "prompt": prompt,
             "origin": prompt.split(MATERIAL_MARK)[-1].strip(),
-            "source_text": cache[doc_id],
+            "source_text": text,
             "start": start,
             "end": end,
             "gt_findings": len(answer.get("findings") or []),
         })
-    return rows
+    stats["windows_ok"] = len(rows)
+    return rows, stats
+
+
+def segment_window(text: str, start: int, end: int) -> str:
+    """按 split_document 的段落边界取一段，长度落在 2-4 千字，接近真实推理分布。"""
+    from core.segmenter import split_document
+    for segment in split_document(text):
+        if segment.char_start <= start < segment.char_end:
+            return segment.text
+    return text[start:end]
 
 
 def build_prompt(row: dict, context: str) -> str:
     if context == "span":
         material = row["origin"]
+    elif context == "segment":
+        material = segment_window(row["source_text"], row["start"], row["end"])
     elif context == "chapter":
         material = expand(row["source_text"], row["start"], row["end"], 1)
     elif context == "chapter2":
@@ -180,10 +233,10 @@ def main():
     parser = argparse.ArgumentParser(description="实验 B：材料长度对照")
     parser.add_argument("--config", default=str(CONFIG))
     parser.add_argument("--test", default="")
-    parser.add_argument("--docs", default="data/inputs/standards_gb2020")
+    parser.add_argument("--docs", default="", help="源文档根目录，逗号分隔；默认按 config.data.doc_roots")
     parser.add_argument("--skill", default="")
     parser.add_argument("--out", default="")
-    parser.add_argument("--contexts", default="span,chapter")
+    parser.add_argument("--contexts", default="span,chapter2")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--models", default="base,lora")
     args = parser.parse_args()
@@ -193,13 +246,21 @@ def main():
     base_url = client["base_url"].rstrip("/") + "/chat/completions"
     test_path = ROOT / (args.test or data["test"])
     skill_id = args.skill or data["skill_id"]
-    out_dir = ROOT / (args.out or data["out"])
+    out_dir = ROOT / (args.out or data["exp_b_out"])
+    raw_roots = args.docs or ",".join(data.get("doc_roots") or [])
+    roots = [ROOT / item.strip() for item in raw_roots.split(",") if item.strip()]
 
-    rows = load_samples(test_path, skill_id, ROOT / args.docs)
+    print(f"test={test_path}", flush=True)
+    print(f"docs={[str(r) for r in roots]}", flush=True)
+    rows, stats = load_samples(test_path, skill_id, roots)
+    print("候选统计:", json.dumps({k: v for k, v in stats.items() if k != "missing_docs"},
+                                  ensure_ascii=False), flush=True)
+    if stats["missing_docs"]:
+        print("缺少原文的文档:", stats["missing_docs"][:10], flush=True)
     if args.limit:
         rows = rows[:args.limit]
     if not rows:
-        raise SystemExit("没有可用样本：检查 material_span 与原文目录是否匹配")
+        raise SystemExit("没有可用样本：见上方候选统计")
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"{skill_id}: {len(rows)} 条，GT 有 findings {sum(r['gt_findings'] > 0 for r in rows)} 条", flush=True)
 
