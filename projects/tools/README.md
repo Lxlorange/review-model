@@ -73,3 +73,28 @@ python -m projects.tools.exp_c --models base,lora
 | `gt_positive_claims_violation` | GT 有问题、模型在 checks 里判了「违规」 |
 | `gt_negative_any_finding` | GT 正常、模型却报了 |
 | `mean_material_chars` | 实际材料长度，用于确认扩展到位 |
+
+
+## make_variants
+
+为 16 号生成对比训练用的数据变体。只改 `skill_id` = `config.data.skill_id` 的 train 样本，dev/test 原样复制。
+
+```bash
+python -m projects.tools.make_variants              # 全部变体
+python -m projects.tools.make_variants --only expand
+python -m projects.tools.make_variants --base data/inputs
+```
+
+变体（见 `config.json` 的 `variants.variants`）：
+
+| 变体 | 内容 |
+| --- | --- |
+| `base` | 原样，714 条，材料 p50 = 228 字 |
+| `cap_empty` | 空 GT 从 322 抽样到 80，正样本全留 |
+| `expand` | 用 `material_span` 把材料扩到 3,000 字，标签不变 |
+| `expand_cap` | 两者同时 |
+
+输出到 `data/runs/variants/<name>/`，含 train/dev/test.jsonl 与 dataset_info.json，
+另有 `variant_report.json` 记录每档的样本数与平均材料长度。
+
+扩展只从原文 span 两侧取上下文，问题原文始终仍在材料中（已校验 565 条全部可回溯）。

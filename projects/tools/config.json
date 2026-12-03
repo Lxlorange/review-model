@@ -34,5 +34,23 @@
     "exp_b_out": "data/runs/diagnostics/exp_b",
     "test": "data/inputs/test.jsonl",
     "exp_c_out": "data/runs/diagnostics/exp_c"
+  },
+  "variants": {
+    "base_dir": "data/inputs",
+    "out_root": "data/runs/variants",
+    "seed": 42,
+    "variants": {
+      "base": {},
+      "cap_empty": {
+        "cap_empty": 80
+      },
+      "expand": {
+        "target_chars": 3000
+      },
+      "expand_cap": {
+        "target_chars": 3000,
+        "cap_empty": 80
+      }
+    }
   }
 }
