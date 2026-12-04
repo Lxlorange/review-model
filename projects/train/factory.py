@@ -93,7 +93,7 @@ def write_sft_yaml(path, config, clean_dir, deepspeed_path, root):
         "plot_loss": True,
         "resume_from_checkpoint": config.get("resume_from_checkpoint"),
     }
-    text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items()) + "\n"
+    text = "\n".join(f"{key}: {_yaml_value(value)}" for key, value in payload.items() if value is not None) + "\n"
     file_path = Path(path)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text(text, encoding="utf-8")
