@@ -8,7 +8,7 @@
 
 ```json
 "eval_test_files": [
-  "data/runs/sft/final_v4/test.jsonl",
+  "data/datasets/sft_v1/test.jsonl",
   "data/runs/official.jsonl"
 ]
 ```

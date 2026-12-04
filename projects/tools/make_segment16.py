@@ -307,7 +307,7 @@ def write_rows(path, rows):
 def main():
     parser = argparse.ArgumentParser(description="按段落重建 16 号训练数据")
     parser.add_argument("--config", default=str(CONFIG))
-    parser.add_argument("--base", default="", help="final_v4 所在目录，默认 config.segment16.base")
+    parser.add_argument("--base", default="", help="第一版训练集目录，默认 config.segment16.base")
     args = parser.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))

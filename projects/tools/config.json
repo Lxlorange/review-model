@@ -36,14 +36,14 @@
     "exp_c_out": "data/runs/diagnostics/exp_c"
   },
   "segment16": {
-    "base": "data/runs/sft/final_v4",
-    "out": "data/runs/variants/segment16",
+    "base": "data/datasets/sft_v1",
+    "out": "data/datasets/sft_v2",
     "min_quote_chars": 8,
     "pair_tolerance": 1.15,
     "seed": 42
   },
   "variants": {
-    "base_dir": "data/inputs",
+    "base_dir": "data/datasets/sft_v1",
     "out_root": "data/runs/variants",
     "seed": 42,
     "variants": {

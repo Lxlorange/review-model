@@ -1,8 +1,8 @@
 {
   "model_name_or_path": "/data//models/Qwen3.8-27B",
-  "clean_dir": "data/runs/sft/final_v4",
-  "run_dir": "data/runs/sft/train_v4",
-  "output_dir": "data/runs/sft/train_v4/checkpoints_v1",
+  "clean_dir": "data/datasets/sft_v2",
+  "run_dir": "data/runs/train_sft_v2",
+  "output_dir": "data/runs/train_sft_v2/checkpoints",
   "template": "qwen3_8",
   "lora_target": "q_proj,k_proj,v_proj,o_proj,in_proj_qkv,in_proj_z,in_proj_a,in_proj_b,out_proj,gate_proj,up_proj,down_proj",
   "cutoff_len": 8192,
@@ -21,10 +21,10 @@
   "warmup_ratio": 0.03,
   "seed": 42,
   "preprocessing_num_workers": 4,
-  "adapter_name_or_path": "/data//review-sft/data/runs/outputs/checkpoint-716",
+  "adapter_name_or_path": "/data//review-sft/data/runs/adapters/sft_v1/checkpoint-716",
   "predict_output_dir": "data/runs/tests",
   "eval_test_files": [
-    "data/runs/sft/final_v4/test.jsonl",
+    "data/datasets/sft_v2/test.jsonl",
     "data/runs/official.jsonl"
   ],
   "eval_resume_run_dir": null,

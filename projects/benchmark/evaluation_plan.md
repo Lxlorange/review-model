@@ -29,7 +29,7 @@ L1 的 GT 就是 test 文件的 assistant 答案，不再为本轮重新核验�
 
 `projects/train/config.json` 的 `eval_test_files` 是有序文件列表，当前包含：
 
-- `data/runs/sft/final_v4/test.jsonl`：样本级检查集，3,239 条；
+- `data/datasets/sft_v1/test.jsonl`：样本级检查集，3,239 条；
 - `data/runs/official.jsonl`：书本案例，68 条。
 
 两个文件格式相同，`meta.sample_id` 跨文件唯一。`manifest.json` 记录每个文件路径、SHA-256 和行数；评分时重新读取同一列表并按顺序对齐。
