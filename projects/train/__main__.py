@@ -53,6 +53,10 @@ def validate_config(config, require_model=False):
     files = config.get("eval_test_files")
     if not isinstance(files, list) or not files or any(not isinstance(item, str) or not item.strip() for item in files):
         raise ValueError("eval_test_files 必须是非空字符串列表")
+    for key in ("train_gpu_ids", "eval_gpu_ids"):
+        values = config.get(key)
+        if not isinstance(values, list) or not values or any(type(item) is not int or item < 0 for item in values):
+            raise ValueError(f"训练配置 {key} 必须是非负整数列表")
 
 
 def prepare(config):
@@ -89,8 +93,7 @@ def train(config):
     verify_manifest(run / "freeze.json", config)
     env = os.environ.copy()
     env["FORCE_TORCHRUN"] = "1"
-    # 注意：如果你在 shell 里 export 了 CUDA_VISIBLE_DEVICES，这里写死会覆盖。测试前可以注释掉下面这行
-    env["CUDA_VISIBLE_DEVICES"] = "4,5,6,7" 
+    env["CUDA_VISIBLE_DEVICES"] = ",".join(str(index) for index in config["train_gpu_ids"])
     subprocess.run(["llamafactory-cli", "train", str(run / "sft.yaml")], check=True, env=env, cwd=ROOT)
 
 
