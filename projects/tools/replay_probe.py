@@ -49,13 +49,28 @@ def load_prompts(extra_dirs):
     return prompts
 
 
+def load_env(path):
+    file_path = Path(path)
+    if not file_path.is_file():
+        return
+    for line in file_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
 def main():
     parser = argparse.ArgumentParser(description="重放 segment prompt 测确定性")
     parser.add_argument("--repeat", type=int, default=5, help="每个 prompt 重发次数")
     parser.add_argument("--limit", type=int, default=0, help="只测前 N 个 prompt")
     parser.add_argument("--extra", default="", help="覆盖 MODEL_EXTRA_BODY 的 JSON")
     parser.add_argument("--out", default="data/runs/diagnostics/replay")
+    parser.add_argument("--env-file", default="projects/eval_runner/.env")
     args = parser.parse_args()
+
+    load_env(args.env_file)
 
     profile = json.loads(CONFIG.read_text(encoding="utf-8"))["profiles"]["dsv4f"]
     key = os.environ.get(profile["api_key_env"], "")
@@ -65,9 +80,15 @@ def main():
     extra = profile.get("extra_body") or {}
     if args.extra:
         extra = json.loads(args.extra)
+    if os.environ.get("DS_V4_EXTRA_BODY"):
+        merged = json.loads(os.environ["DS_V4_EXTRA_BODY"])
+        if isinstance(merged, dict):
+            extra = {**extra, **merged}
     os.environ["MODEL_EXTRA_BODY"] = json.dumps(extra, ensure_ascii=False)
     os.environ["MODEL_MAX_TOKENS"] = str(profile["max_tokens"])
     os.environ["MODEL_TIMEOUT_S"] = str(profile["timeout"])
+    if os.environ.get("DS_V4_EXTRA_HEADERS"):
+        os.environ["MODEL_EXTRA_HEADERS"] = os.environ["DS_V4_EXTRA_HEADERS"]
 
     from core.responses_compat import create_response
 
