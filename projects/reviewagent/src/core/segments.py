@@ -27,12 +27,19 @@ def _kind_of(block: Block) -> str:
     if block.kind != "heading":
         return ""
     order = block.order
-    if order.startswith("附录"):
+    style = block.style or ""
+    title = block.text.strip()
+    if order.startswith("附录") or "附录" in style:
         return "annex"
     if order.isdigit():
         return "chapter"
-    if order in ("前言", "引言", "目次", "参考文献", "索引"):
+    if order in ("前言", "引言", "目次", "参考文献", "索引") or \
+            title in ("前言", "引言", "目次", "参考文献", "索引"):
         return "front"
+    if "章标题" in style:
+        return "chapter"
+    if "条标题" in style or "节标题" in style:
+        return "clause"
     if not order:
         return ""
     return "clause"

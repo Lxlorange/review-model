@@ -117,11 +117,13 @@ def route_skills(segment: "Segment") -> list[str]:
     if kind in {"back", "annex"}:
         skills.add("10_annexes")
     if kind == "chapter":
-        if re.match(r"^\s*1\s", heading):
+        # 编号优先；Word 文档常见无编号的章标题，退回到标题文字
+        title = re.sub(r"^[\d.]+\s*", "", heading).strip()
+        if re.match(r"^\s*1\s", heading) or title in ("范围", "适用范围"):
             skills.add("04_scope")
-        elif re.match(r"^\s*2\s", heading):
+        elif re.match(r"^\s*2\s", heading) or "规范性引用文件" in title:
             skills.add("05_normative_references")
-        elif re.match(r"^\s*3\s", heading):
+        elif re.match(r"^\s*3\s", heading) or title in ("术语和定义", "术语", "基本术语"):
             skills.add("06_terms_definitions")
     if kind in {"chapter", "clause"}:
         skills.add("07_main_text_elements")

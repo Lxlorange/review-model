@@ -145,7 +145,10 @@ SYSTEM_RULES = (
     "问题原文必须逐字取自材料，不得改写。没有问题时 findings 为空数组。\n"
     "不要输出 Markdown 代码块。\n"
     "不审查标点、全半角、空格、字体等格式问题，这些由程序处理；"
-    "只审内容、结构、条款类型、引用。"
+    "只审内容、结构、条款类型、引用。\n"
+    "如果某处判断需要看原文的页面图像（表格结构、图内标号、公式符号），"
+    '可以在结果里加 "need_vision": {"page": 页码, "question": "你想确认什么"}，'
+    "系统会补一次视觉检查。不要因为看不到就猜，也不要把猜测写成 finding。"
 )
 
 
@@ -190,6 +193,28 @@ def parse_json(text: str):
         except json.JSONDecodeError:
             continue
     return None
+
+
+def dedupe_findings(findings: list[dict]) -> tuple[list[dict], int]:
+    """同一位置同一问题只留一条。
+
+    分段审查会对相邻段落重复报同一处问题，尤其是表格和小节交叉处。
+    判定键：偏移 + 问题前 20 字（措辞可能有细微差异）。
+    """
+    best: dict[tuple, dict] = {}
+    for item in findings:
+        offset = item.get("char_offset") or 0
+        problem = re.sub(r"\s+", "", str(item.get("存在的问题") or ""))[:20]
+        key = (offset, problem)
+        existing = best.get(key)
+        if existing is None:
+            best[key] = item
+            continue
+        # 保留建议更完整的那条
+        if len(str(item.get("修改建议") or "")) > len(str(existing.get("修改建议") or "")):
+            best[key] = item
+    kept = list(best.values())
+    return kept, len(findings) - len(kept)
 
 
 def _skill_of(item, batch) -> str:
@@ -397,6 +422,25 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str) -> list[dict
     return rows
 
 
+def _run_vision(source: Path, out_dir: Path, segments, doc_index,
+                additions: list[dict], trace) -> dict:
+    """视觉补充轮（Hybrid Trigger，最多一轮）。"""
+    from core import vision
+
+    result = vision.run(source, out_dir, segments, doc_index, additions, trace)
+    for item in result.get("findings") or []:
+        additions.append(item)
+    trace.write("vision", available=result.get("available"),
+                requests=len(result.get("requests") or []),
+                regions=len(result.get("regions") or []),
+                findings=len(result.get("findings") or []),
+                reason=result.get("reason") or "")
+    return {"available": bool(result.get("available")),
+            "reason": result.get("reason") or "",
+            "requests": len(result.get("requests") or []),
+            "findings": len(result.get("findings") or [])}
+
+
 def _diag_skill(rule: str) -> str:
     if rule.startswith("figure"):
         return "11_figures"
@@ -458,7 +502,13 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
             "char_offset": diag["char_offset"],
             "source": "index",
         })
-    trace.write("add_total", count=len(additions))
+
+    # 视觉通道：只在有图/表区域时触发，端点缺失或渲染不可用时跳过
+    vision_stats = {"available": False, "reason": "未启用"}
+    if args.vision and not args.no_model:
+        vision_stats = _run_vision(source, work / "render", segments, doc_index, additions, trace)
+    additions, dedup_dropped = dedupe_findings(additions)
+    trace.write("add_total", count=len(additions), dedup_dropped=dedup_dropped)
 
     kept, sub_stats = subtract_layer(additions, doc, args.verify, trace)
     trace.write("subtract", kept=len(kept), **sub_stats)
@@ -487,7 +537,9 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
         "findings_before_verify": len(additions),
         "findings_after_verify": len(kept),
         "add_stats": add_stats,
+        "dedup_dropped": dedup_dropped,
         "sub_stats": sub_stats,
+        "vision": vision_stats,
         "latency_s": round(time.perf_counter() - started, 1),
     }
     trace.write("done", **{k: v for k, v in summary.items() if k != "trace"})
@@ -496,6 +548,23 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
 
 def collect_inputs(target: Path) -> list[Path]:
     if target.is_file():
+        if target.suffix.lower() == ".jsonl":
+            # 清单文件：每行 {"doc_id" 或 "source_text"}
+            base = target.parent
+            out = []
+            for line in target.open(encoding="utf-8"):
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                name = item.get("source_text") or item.get("path") or ""
+                if not name and item.get("doc_id"):
+                    name = f"{item['doc_id']}.docx"
+                path = Path(name) if Path(name).is_absolute() else base / name
+                if path.is_file():
+                    out.append(path)
+                else:
+                    print(f"  清单里的文件不存在：{path}", flush=True)
+            return out
         return [target]
     return [p for p in sorted(target.rglob("*"))
             if p.is_file() and p.suffix.lower() in SUPPORTED]
@@ -512,6 +581,8 @@ def main():
                         choices=("dsv4f", "qwen", "lora"))
     parser.add_argument("--deny", default=SKILL_DENY_DEFAULT,
                         help="不交给模型的 Skill，逗号分隔；空串表示全交")
+    parser.add_argument("--vision", action="store_true",
+                        help="启用视觉通道（需要 LibreOffice + VL 端点）")
     args = parser.parse_args()
 
     os.environ["MODEL_SKILL_DENY"] = args.deny
@@ -548,6 +619,7 @@ def main():
         "verify": args.verify,
         "profile": args.profile,
         "deny": args.deny,
+        "vision": args.vision,
         "items": results,
     }
     record_path = run_dir / f"run_{datetime.now().strftime('%y%m%d%H%M%S')}.json"

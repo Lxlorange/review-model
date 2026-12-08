@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""视觉通道：对表格截图和插图做单独审查。
+"""视觉通道：把页面图或区域图交给 VL 模型，只看图上能确认的问题。
 
-与文本通道分开：它不参与段落审查，只处理「文本看不到的东西」——
-表头是否重复、单元格是否为空、图的标引序号与图内是否一致。
+与文本通道分开，只有两类触发：
+  1. 表格区域    表头缺失、整列为空、跨页续表
+  2. 图片区域    图内标引序号、图文不符
 
-    python -m projects.tools.visual_check --image table.png --skill 12_tables
-    python -m projects.tools.visual_check --doc x.docx --skill 11_figures
+    python -m projects.tools.visual_check --pdf x.pdf --out dir
+    python -m projects.tools.visual_check --doc x.docx --out dir --quote "表 A.1"
 
-没有配置视觉端点时不报错，只是跳过并说明原因。
+端点缺失时跳过，不阻塞主流程。
 """
 
 from __future__ import annotations
@@ -16,25 +17,28 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "projects/tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "projects/tools"))
 
 PROMPTS = {
-    "11_figures": (
-        "这是一份中文标准文档中的插图区域。只判断你能直接看到的：\n"
-        "1. 图内标引序号（1、2、3…）是否连续、是否有重复；\n"
-        "2. 图中文字与图题是否一致；\n"
-        "3. 是否存在明显的图形缺失或断裂。\n"
-        "看不到就返回空数组，不要推测。\n"
-        '只输出 JSON：{"findings":[{"problem":"...","suggestion":"..."}]}'
-    ),
     "12_tables": (
-        "这是一份中文标准文档中的表格区域。只判断你能直接看到的：\n"
+        "这是一份中文标准文档中的表格区域截图。只判断你在图上能直接看到的：\n"
         "1. 表头是否完整、跨页续表是否重复了表头；\n"
         "2. 是否有整列为空；\n"
         "3. 是否有明显的对齐错位或一字线问题。\n"
+        "看不到就返回空数组，不要推测。\n"
+        '只输出 JSON：{"findings":[{"problem":"...","suggestion":"..."}]}'
+    ),
+    "11_figures": (
+        "这是一份中文标准文档中的插图区域截图。只判断你在图上能直接看到的：\n"
+        "1. 图内标引序号是否连续、有无重复；\n"
+        "2. 图注文字与图内标注是否一致；\n"
+        "3. 是否存在明显的图形缺失或断裂。\n"
         "看不到就返回空数组，不要推测。\n"
         '只输出 JSON：{"findings":[{"problem":"...","suggestion":"..."}]}'
     ),
@@ -42,7 +46,8 @@ PROMPTS = {
 
 
 def endpoint() -> dict | None:
-    keys = os.environ.get("VL_API_KEYS") or os.environ.get("VL_API_KEY") or ""
+    """视觉端点独立配置，与文本端点分开，便于后续换模型。"""
+    keys = (os.environ.get("VL_API_KEYS") or os.environ.get("VL_API_KEY") or "")
     base = os.environ.get("VL_API_BASE_URL") or ""
     model = os.environ.get("VL_MODEL_NAME") or ""
     if not (keys and base and model):
@@ -53,11 +58,12 @@ def endpoint() -> dict | None:
 def encode(path: Path) -> tuple[str, str]:
     suffix = path.suffix.lower().lstrip(".")
     mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
-            "webp": "image/webp"}.get(suffix, "image/png")
+            "webp": "image/webp", "tiff": "image/tiff", "bmp": "image/bmp"}.get(
+                suffix, "image/png")
     return base64.b64encode(path.read_bytes()).decode(), mime
 
 
-def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 120) -> dict:
+def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180) -> dict:
     import httpx
 
     prompt = PROMPTS.get(skill) or PROMPTS["12_tables"]
@@ -68,58 +74,98 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 120) 
             "role": "user",
             "content": [
                 {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}},
+                {"type": "image_url",
+                 "image_url": {"url": f"data:{mime};base64,{data}"}},
             ],
         }],
         "temperature": 0,
         "max_tokens": 1024,
     }
     url = conf["base"] + "/chat/completions"
-    headers = {"Authorization": f"Bearer {conf['key']}", "Content-Type": "application/json"}
+    headers = {"Authorization": f"Bearer {conf['key']}",
+               "Content-Type": "application/json"}
     with httpx.Client(timeout=timeout, trust_env=True) as client:
         response = client.post(url, headers=headers, json=payload)
     if response.status_code != 200:
         raise RuntimeError(f"视觉端点 HTTP {response.status_code}: {response.text[:200]}")
     body = response.json()
-    text = (body.get("choices") or [{}])[0].get("message", {}).get("content", "")
-    text = str(text).strip()
-    if text.startswith("```"):
-        text = text.split("```")[1]
-        text = text[text.find("{"):] if "{" in text else text
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        return {"findings": [], "raw": text[:400], "parse_error": True}
-    return parsed if isinstance(parsed, dict) else {"findings": [], "raw": text[:400]}
+    text = str((body.get("choices") or [{}])[0].get("message", {}).get("content", "")).strip()
+    text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+    text = re.sub(r"```$", "", text).strip()
+    block = re.search(r"\{.*\}", text, re.S)
+    for candidate in (text, block.group(0) if block else None):
+        if not candidate:
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return {"findings": [], "raw": text[:300], "parse_error": True}
+
+
+def review_document(source: Path, out_dir: Path, quote_hints: list[str]) -> dict:
+    """渲染 + 按引用裁剪 + 逐区域调用视觉模型。"""
+    from render import crop, locate, render
+
+    conf = endpoint()
+    if not conf:
+        return {"available": False, "reason": "未配置 VL 端点", "findings": []}
+
+    rendered = render(source, out_dir)
+    if not rendered.available:
+        return {"available": False, "reason": rendered.reason, "findings": []}
+
+    findings, regions = [], []
+    for index, hint in enumerate(quote_hints, 1):
+        hits = locate(Path(rendered.pdf), hint)
+        for hit in hits[:2]:
+            target = out_dir / f"region_{index}_{hit['page']}.png"
+            crop(Path(rendered.pdf), hit, target)
+            skill = "12_tables" if hint.startswith(("表", "table")) else "11_figures"
+            try:
+                result = call_vision(target, skill, conf)
+            except Exception as exc:  # noqa: BLE001
+                regions.append({"quote": hint, "error": f"{type(exc).__name__}: {exc}"[:160]})
+                continue
+            items = result.get("findings") or []
+            regions.append({"quote": hint, "page": hit["page"],
+                            "image": str(target), "findings": len(items)})
+            for item in items:
+                findings.append({
+                    "判断": "违规",
+                    "所处位置": hint,
+                    "问题原文": "",
+                    "存在的问题": str(item.get("problem") or ""),
+                    "修改建议": str(item.get("suggestion") or ""),
+                    "规则依据": f"{skill}#视觉",
+                    "skill_used": skill,
+                    "char_offset": 0,
+                    "source": "vision",
+                    "page": hit["page"],
+                })
+    return {"available": True, "pdf": rendered.pdf, "pages": rendered.pages,
+            "regions": regions, "findings": findings}
 
 
 def main():
     parser = argparse.ArgumentParser(description="视觉通道审查")
-    parser.add_argument("--image", default="")
-    parser.add_argument("--skill", default="12_tables",
-                        choices=sorted(PROMPTS))
+    parser.add_argument("--doc", default="", help="docx/pdf 路径")
+    parser.add_argument("--out", required=True, help="渲染与裁剪图的输出目录")
+    parser.add_argument("--quote", action="append", default=[],
+                        help="要定位的原文，可重复")
     parser.add_argument("--json", default="")
     args = parser.parse_args()
 
-    if not args.image:
-        raise SystemExit("需要 --image")
-
-    conf = endpoint()
-    image_path = Path(args.image)
-    if not conf:
-        print("未配置视觉端点（VL_API_KEYS / VL_API_BASE_URL / VL_MODEL_NAME），")
-        print("视觉通道已跳过。这不影响文本通道。")
-        result = {"skipped": True, "reason": "no_endpoint"}
-    elif not image_path.is_file():
-        print(f"图片不存在：{image_path}")
-        result = {"skipped": True, "reason": "no_image"}
-    else:
-        result = call_vision(image_path, args.skill, conf)
-        findings = result.get("findings") or []
-        print(f"{image_path.name}  {args.skill}  命中 {len(findings)} 条")
-        for item in findings:
-            print(f"  - {str(item.get('problem'))[:80]}")
-
+    if not args.doc:
+        raise SystemExit("需要 --doc")
+    result = review_document(Path(args.doc), Path(args.out), args.quote)
+    print(json.dumps({k: v for k, v in result.items() if k != "findings"},
+                     ensure_ascii=False, indent=2))
+    print(f"\n视觉 finding {len(result.get('findings') or [])} 条")
+    for item in result.get("findings") or []:
+        print(f"  [{item['skill_used']}] {item['存在的问题'][:70]}")
     if args.json:
         Path(args.json).write_text(
             json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

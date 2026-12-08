@@ -57,6 +57,7 @@ class DocumentIndex:
     definitions: list[Item] = field(default_factory=list)
     references: list[Item] = field(default_factory=list)
     diagnostics: list[dict] = field(default_factory=list)
+    sections: list[tuple[str, int]] = field(default_factory=list)  # (标题, 偏移)
 
     def by_kind(self, kind: str) -> list[Item]:
         return [d for d in self.definitions if d.kind == kind]
@@ -64,6 +65,9 @@ class DocumentIndex:
     def summary(self, max_items: int = 40) -> str:
         """压缩成一段文字，塞进段落审查的 prompt。"""
         lines = []
+        if self.sections:
+            titles = "、".join(title for title, _ in self.sections[:max_items])
+            lines.append(f"- 全篇章级标题：{titles}")
         for kind, label in (("figure", "图"), ("table", "表"), ("appendix", "附录")):
             items = self.by_kind(kind)
             if not items:
@@ -87,6 +91,7 @@ class DocumentIndex:
 
     def to_dict(self):
         return {
+            "sections": [{"title": t, "char_start": p} for t, p in self.sections],
             "definitions": [d.to_dict() for d in self.definitions],
             "references": [r.to_dict() for r in self.references],
             "diagnostics": self.diagnostics,
@@ -162,6 +167,17 @@ def build(doc: StructuredDocument) -> DocumentIndex:
                 offset = block.char_start + match.start()
                 index.references.append(Item("appendix", f"附录{match.group(1)}",
                                              offset, offset + len(match.group(0))))
+
+    # 章级标题清单：01 号「必备要素齐全」需要全篇视野
+    for block in blocks:
+        if block.kind != "heading":
+            continue
+        style = block.style or ""
+        text = block.text.strip()
+        if not text:
+            continue
+        if "章标题" in style or (block.level == 1 and block.order.isdigit()) or                 text in ("前言", "引言", "目次", "参考文献", "索引"):
+            index.sections.append((text, block.char_start))
 
     index.definitions.sort(key=lambda x: x.char_start)
     index.references.sort(key=lambda x: x.char_start)
