@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -98,6 +99,12 @@ def detect_skills(text: str) -> list[str]:
     return [skill for skill, pattern in KEYWORD_SKILLS if pattern.search(text)]
 
 
+def denied_skills() -> set:
+    """MODEL_SKILL_DENY 里的 Skill 不交给模型。"""
+    raw = os.environ.get("MODEL_SKILL_DENY", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
 def route_skills(segment: "Segment") -> list[str]:
     """把全篇规则按内容归属分配到具体段落，每条全篇规则只审一次材料。"""
     skills = set(detect_skills(segment.text))
@@ -118,9 +125,9 @@ def route_skills(segment: "Segment") -> list[str]:
             skills.add("06_terms_definitions")
     if kind in {"chapter", "clause"}:
         skills.add("07_main_text_elements")
-    # 语言表达是横切规则，不限定章节
+    # 语言表达含大量格式规则，已交给确定性代码；是否交给模型可配置
     skills.add("16_language_expression")
-    return sorted(skills)
+    return sorted(skills - denied_skills())
 
 
 def _line_at(offsets: list[int], position: int) -> int:
