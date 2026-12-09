@@ -358,7 +358,8 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
     else:
         # 按 Skill 分组：规则只注入一次，把这个 Skill 的所有段一并送上。
         # 若单批材料过大，再按 SEGMENT_MAX_CHARS 切。
-        max_chars = int(os.environ.get("SEGMENT_MAX_CHARS", "12000"))
+        max_chars = int(os.environ.get("SEGMENT_MAX_CHARS", "6000"))
+        max_segs = int(os.environ.get("SEGMENT_PER_CALL", "4"))
         jobs = []
         for skill in skills:
             owned = [seg for seg in segments if skill in seg.skills]
@@ -366,7 +367,9 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
                 continue
             chunk, size = [], 0
             for seg in owned:
-                if chunk and size + len(seg.text) > max_chars:
+                full = (chunk and (size + len(seg.text) > max_chars
+                                   or len(chunk) >= max_segs))
+                if full:
                     jobs.append((skill, chunk))
                     chunk, size = [], 0
                 chunk.append(seg)
