@@ -56,7 +56,6 @@ class Item:
 class DocumentIndex:
     definitions: list[Item] = field(default_factory=list)
     references: list[Item] = field(default_factory=list)
-    diagnostics: list[dict] = field(default_factory=list)
     sections: list[tuple[str, int]] = field(default_factory=list)  # (标题, 偏移)
 
     def by_kind(self, kind: str) -> list[Item]:
@@ -94,7 +93,6 @@ class DocumentIndex:
             "sections": [{"title": t, "char_start": p} for t, p in self.sections],
             "definitions": [d.to_dict() for d in self.definitions],
             "references": [r.to_dict() for r in self.references],
-            "diagnostics": self.diagnostics,
         }
 
 
@@ -186,77 +184,7 @@ def build(doc: StructuredDocument) -> DocumentIndex:
     for item in index.definitions:
         unique.setdefault(f"{item.kind}:{item.key}", item)
     index.definitions = sorted(unique.values(), key=lambda x: x.char_start)
-    index.diagnostics = diagnose(index)
     return index
-
-
-def diagnose(index: DocumentIndex) -> list[dict]:
-    """确定性差分。返回候选诊断，不是最终 finding。"""
-    out = []
-    for kind, label in (("figure", "图"), ("table", "表"), ("appendix", "附录")):
-        defs = index.by_kind(kind)
-        if not defs:
-            continue
-        defined = {d.key for d in defs}
-        first_pos = {}
-        for d in defs:
-            first_pos.setdefault(d.key, d.char_start)
-
-        # 重复定义
-        seen = {}
-        for d in defs:
-            if d.key in seen:
-                out.append({"rule": f"{kind}_duplicate", "key": d.key,
-                            "char_offset": d.char_start,
-                            "problem": f"{d.key} 存在重复定义。",
-                            "evidence": [seen[d.key], d.char_start]})
-            else:
-                seen[d.key] = d.char_start
-
-        # 引用了但没定义
-        for ref in index.references:
-            if ref.kind != kind or ref.key in defined:
-                continue
-            out.append({"rule": f"{kind}_undefined", "key": ref.key,
-                        "char_offset": ref.char_start,
-                        "problem": f"引用了 {ref.key}，但全篇没有找到它的定义。",
-                        "evidence": [ref.char_start]})
-
-        # 前向引用：引用位置早于首次定义，且不是同一段落里的引导语。
-        # 附录不检查：附录天然位于正文之后，正文引用必然在前，属正常结构。
-        if kind == "appendix":
-            continue
-        for ref in index.references:
-            if ref.kind != kind:
-                continue
-            pos = first_pos.get(ref.key)
-            if pos is None or ref.char_start >= pos:
-                continue
-            # 定义前 200 字内的引用通常是引导语（「表 A.1 规定了…」），不算错
-            if pos - ref.char_start <= 200:
-                continue
-            out.append({"rule": f"{kind}_forward", "key": ref.key,
-                        "char_offset": ref.char_start,
-                        "problem": f"{ref.key} 在此处被引用，但它的定义出现在更后面（位置 {pos}），属于前向引用。",
-                        "evidence": [ref.char_start, pos]})
-
-        # 定义了但从未引用（只报，交给复核判断是否为误报）
-        refs = {r.key for r in index.references if r.kind == kind}
-        for d in defs:
-            if d.key not in refs:
-                out.append({"rule": f"{kind}_unused", "key": d.key,
-                            "char_offset": d.char_start,
-                            "problem": f"{d.key} 已定义但正文中没有引用。",
-                            "evidence": [d.char_start]})
-
-    # 附录性质标注缺失
-    for d in index.by_kind("appendix"):
-        if not d.nature:
-            out.append({"rule": "appendix_no_nature", "key": d.key,
-                        "char_offset": d.char_start,
-                        "problem": f"{d.key} 没有标注「（规范性）」或「（资料性）」。",
-                        "evidence": [d.char_start]})
-    return out
 
 
 def main():
@@ -269,8 +197,7 @@ def main():
     doc = load(args.path)
     index = build(doc)
     print(f"{doc.source}  {len(doc.text)} 字")
-    print(f"定义 {len(index.definitions)}  引用 {len(index.references)}  "
-          f"诊断 {len(index.diagnostics)}")
+    print(f"定义 {len(index.definitions)}  引用 {len(index.references)}")
     by_kind: dict[str, int] = {}
     for item in index.definitions:
         by_kind[item.kind] = by_kind.get(item.kind, 0) + 1
@@ -279,9 +206,6 @@ def main():
         print("\n--- 定义 ---")
         for item in index.definitions[:20]:
             print(f"  {item.key:10} [{item.char_start}] {item.title[:30]}")
-        print("\n--- 诊断 ---")
-        for item in index.diagnostics[:20]:
-            print(f"  {item['rule']:20} {item['problem'][:60]}")
     if args.json:
         Path(args.json).write_text(
             json.dumps(index.to_dict(), ensure_ascii=False, indent=2) + "\n",

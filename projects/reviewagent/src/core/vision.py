@@ -61,18 +61,20 @@ def program_triggers(segments, doc_index) -> list[dict]:
             "reason": "、".join(reasons),
             "question": _question_for(reasons, segment),
         })
-    # 索引诊断里涉及图表缺失的也补看一次
-    for diag in doc_index.diagnostics:
-        if diag["rule"].startswith(("figure_", "table_")):
-            requests.append({
-                "segment_id": "",
-                "heading": diag.get("key", ""),
-                "char_start": diag.get("char_offset", 0),
-                "char_end": diag.get("char_offset", 0),
-                "reason": "索引诊断",
-                "question": f"按原文找到 {diag.get('key')} 的定义位置，确认它是否存在、"
-                            f"编号与标题是否正确。",
-            })
+    # 索引里的图表定义也各看一次：文本里只有占位，实际内容要看图
+    for item in doc_index.definitions:
+        if item.kind not in ("figure", "table"):
+            continue
+        requests.append({
+            "segment_id": "",
+            "heading": f"{item.key} {item.title}".strip(),
+            "char_start": item.char_start,
+            "char_end": item.char_end,
+            "reason": "图表定义",
+            "question": (f"按原文找到 {item.key} 的定义位置，确认编号与标题是否正确。"
+                         if item.kind == "table" else
+                         f"找到 {item.key}，确认图内标引序号是否连续、图注与图内文字是否一致。"),
+        })
     return requests
 
 

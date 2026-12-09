@@ -50,12 +50,27 @@ class Document:
             return None
         return (start, start + len(quote or ""))
 
-    def same_place(self, a, b, tolerance: int = 1) -> bool:
+    def same_place(self, a, b) -> bool:
+        """同一处问题：起点接近且引文长度相近。
+
+        只看区间重叠会误合相邻的独立问题（如表题与表头），
+        因此要求起点差在窗口内，且长度不成倍差。
+        """
         if a is None or b is None:
             return False
-        if a[1] > b[0] and b[1] > a[0]:
+        start_gap = abs(a[0] - b[0])
+        len_a = a[1] - a[0]
+        len_b = b[1] - b[0]
+        if start_gap <= 5:
             return True
-        return abs(a[0] - b[0]) <= tolerance
+        # 起点差较大时，只有区间强重叠且长度接近才算同一处
+        if len_a <= 0 or len_b <= 0:
+            return False
+        overlap = min(a[1], b[1]) - max(a[0], b[0])
+        if overlap <= 0:
+            return False
+        smaller = min(len_a, len_b)
+        return overlap >= smaller * 0.8 and start_gap <= smaller * 0.5
 
 
 def find_doc(doc_id: str, root: Path) -> Document | None:
@@ -74,8 +89,13 @@ def find_doc(doc_id: str, root: Path) -> Document | None:
     return None
 
 
-def cluster_rounds(runs: list[dict], root: Path) -> tuple[list[dict], list[dict]]:
-    """逐轮累加聚类，返回 (曲线, 并集清单)。"""
+def cluster_rounds(runs: list[dict], root: Path,
+                   judge=None) -> tuple[list[dict], list[dict]]:
+    """逐轮累加聚类，返回 (曲线, 并集清单)。
+
+    judge 为 None 时只按位置判定；传入 Judge 实例时，
+    位置相同但问题描述不同的一对会再问一次裁判。
+    """
     cache: dict[str, Document | None] = {}
     clusters: dict[str, list[dict]] = defaultdict(list)
 
@@ -97,9 +117,12 @@ def cluster_rounds(runs: list[dict], root: Path) -> tuple[list[dict], list[dict]
                 for item in clusters[doc_id]:
                     if item["skill"] != skill:
                         continue
-                    if doc.same_place(item["span"], span):
-                        hit = item
-                        break
+                    if not doc.same_place(item["span"], span):
+                        continue
+                    if judge is not None and not judge.same(item["samples"][0], finding):
+                        continue
+                    hit = item
+                    break
                 if hit is None:
                     clusters[doc_id].append({
                         "skill": skill, "span": span,

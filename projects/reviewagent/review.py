@@ -148,7 +148,10 @@ SYSTEM_RULES = (
     "只审内容、结构、条款类型、引用。\n"
     "如果某处判断需要看原文的页面图像（表格结构、图内标号、公式符号），"
     '可以在结果里加 "need_vision": {"page": 页码, "question": "你想确认什么"}，'
-    "系统会补一次视觉检查。不要因为看不到就猜，也不要把猜测写成 finding。"
+    "系统会补一次视觉检查。不要因为看不到就猜，也不要把猜测写成 finding。\n"
+    "【重要】你只看得到待审材料这一小段，但系统会附上「全篇章级标题」「全篇图表清单」。"
+    "判断某个要素是否缺失时，必须以这份全篇清单为准——清单里有的章，"
+    "不能因为本段没出现就说缺失。只有清单里确实没有，才能报缺失。"
 )
 
 
@@ -164,14 +167,17 @@ def build_prompt(batch, doc_index, skill_texts) -> str:
         if text:
             parts.append(f"【Skill 全文】\n{text}\n")
 
+    # 全篇结构先给，模型据此判断"某要素是否存在"
+    summary = doc_index.summary()
+    if summary:
+        parts.append("【全篇结构（判断要素是否缺失以此为准）】")
+        parts.append(summary + "\n")
+
     start = min(s.char_start for s in batch)
     end = max(s.char_end for s in batch)
     context = doc_index.context_for(start, end)
     if context:
         parts.append(context + "\n")
-    summary = doc_index.summary()
-    if summary:
-        parts.append(f"【全篇图表与附录清单】\n{summary}\n")
 
     for segment in batch:
         parts.append(f"【待审材料】\n{segment.text.strip()}\n")
@@ -195,26 +201,40 @@ def parse_json(text: str):
     return None
 
 
-def dedupe_findings(findings: list[dict]) -> tuple[list[dict], int]:
-    """同一位置同一问题只留一条。
+def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
+    """合并重复 finding。
 
-    分段审查会对相邻段落重复报同一处问题，尤其是表格和小节交叉处。
-    判定键：偏移 + 问题前 20 字（措辞可能有细微差异）。
+    两级判定：
+      1. 位置 + 问题前 20 字完全相同 → 必合并
+      2. 位置相近 → 交给 judge 判断是否同一问题（judge 为 None 时跳过）
+
+    分段审查会对相邻段落重复报同一处问题，措辞往往略有不同，
+    只靠字符串比对合不掉，所以要靠语义判定。
     """
-    best: dict[tuple, dict] = {}
+    best: list[dict] = []
+    dropped = 0
     for item in findings:
         offset = item.get("char_offset") or 0
         problem = re.sub(r"\s+", "", str(item.get("存在的问题") or ""))[:20]
-        key = (offset, problem)
-        existing = best.get(key)
-        if existing is None:
-            best[key] = item
+        hit_index = -1
+        for index, existing in enumerate(best):
+            e_offset = existing.get("char_offset") or 0
+            e_problem = re.sub(r"\s+", "", str(existing.get("存在的问题") or ""))[:20]
+            if offset == e_offset and problem == e_problem:
+                hit_index = index
+                break
+            if judge is not None and abs(offset - e_offset) <= 200:
+                if judge.same(existing, item):
+                    hit_index = index
+                    break
+        if hit_index < 0:
+            best.append(item)
             continue
-        # 保留建议更完整的那条
-        if len(str(item.get("修改建议") or "")) > len(str(existing.get("修改建议") or "")):
-            best[key] = item
-    kept = list(best.values())
-    return kept, len(findings) - len(kept)
+        dropped += 1
+        hit = best[hit_index]
+        if len(str(item.get("修改建议") or "")) > len(str(hit.get("修改建议") or "")):
+            best[hit_index] = item
+    return best, dropped
 
 
 def _skill_of(item, batch) -> str:
@@ -441,16 +461,6 @@ def _run_vision(source: Path, out_dir: Path, segments, doc_index,
             "findings": len(result.get("findings") or [])}
 
 
-def _diag_skill(rule: str) -> str:
-    if rule.startswith("figure"):
-        return "11_figures"
-    if rule.startswith("table"):
-        return "12_tables"
-    if rule.startswith("appendix"):
-        return "10_annexes"
-    return ""
-
-
 def sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -485,29 +495,24 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
 
     doc_index = index_mod.build(doc)
     trace.write("index", definitions=len(doc_index.definitions),
-                references=len(doc_index.references),
-                diagnostics=len(doc_index.diagnostics))
+                references=len(doc_index.references))
 
+    # 索引只作上下文：给模型提供全篇章节/图表清单，不自己出 finding。
+    # 确定性规则例外太多（缩略语、术语出现次数等），全部交给模型判断。
     additions, add_stats = add_layer(doc, segments, not args.no_model, doc_index, trace)
-    # 索引诊断也进加法层：确定性、零成本、宁多不少
-    for diag in doc_index.diagnostics:
-        additions.append({
-            "判断": "违规",
-            "所处位置": "",
-            "问题原文": "",
-            "存在的问题": diag["problem"],
-            "修改建议": "",
-            "规则依据": diag["rule"],
-            "skill_used": _diag_skill(diag["rule"]),
-            "char_offset": diag["char_offset"],
-            "source": "index",
-        })
 
     # 视觉通道：只在有图/表区域时触发，端点缺失或渲染不可用时跳过
     vision_stats = {"available": False, "reason": "未启用"}
     if args.vision and not args.no_model:
         vision_stats = _run_vision(source, work / "render", segments, doc_index, additions, trace)
-    additions, dedup_dropped = dedupe_findings(additions)
+    judge = None
+    if args.judge:
+        sys.path.insert(0, str(ROOT / "projects/tools"))
+        from semantic_judge import Judge
+        judge = Judge()
+    additions, dedup_dropped = dedupe_findings(additions, judge=judge)
+    if judge is not None:
+        judge.finish()
     trace.write("add_total", count=len(additions), dedup_dropped=dedup_dropped)
 
     kept, sub_stats = subtract_layer(additions, doc, args.verify, trace)
@@ -533,7 +538,6 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
         "degraded": doc.degraded,
         "segments": len(segments),
         "index_definitions": len(doc_index.definitions),
-        "index_diagnostics": len(doc_index.diagnostics),
         "findings_before_verify": len(additions),
         "findings_after_verify": len(kept),
         "add_stats": add_stats,
@@ -583,6 +587,8 @@ def main():
                         help="不交给模型的 Skill，逗号分隔；空串表示全交")
     parser.add_argument("--vision", action="store_true",
                         help="启用视觉通道（需要 LibreOffice + VL 端点）")
+    parser.add_argument("--judge", action="store_true",
+                        help="用裁判模型做语义去重（调用量大，默认关）")
     args = parser.parse_args()
 
     os.environ["MODEL_SKILL_DENY"] = args.deny
@@ -608,7 +614,7 @@ def main():
         if summary.get("status") == "failed":
             print(f"    失败：{summary.get('error')}", flush=True)
         else:
-            print(f"    分段 {summary['segments']}  索引诊断 {summary['index_diagnostics']}  "
+            print(f"    分段 {summary['segments']}  "
                   f"加法 {summary['findings_before_verify']} → 减法后 "
                   f"{summary['findings_after_verify']}  {summary['latency_s']}s", flush=True)
 
