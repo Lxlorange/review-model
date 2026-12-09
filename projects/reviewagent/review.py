@@ -137,6 +137,37 @@ SYSTEM_RULES = (
 )
 
 
+def condense(text: str, limit: int = 1600) -> str:
+    """旧版压缩：只留审查范围与检查项，其余章节丢弃。
+
+    仅供对照实验用（SKILL_RULES=condensed），默认走全文。
+    实测会丢掉「豁免/合法场景」章节，导致把合法写法报成违规。
+    """
+    if len(text) <= limit:
+        return text.strip()
+    kept, capture = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            capture = any(key in line for key in ("审查范围", "可审查", "检查要点"))
+            if capture:
+                kept.append(line)
+            continue
+        if capture:
+            kept.append(line)
+        elif line.lstrip().startswith("- [ ]"):
+            kept.append(line)
+    body = "\n".join(kept).strip()
+    return body[:limit] if len(body) > limit else body
+
+
+def load_skill_text(skill: str, get_skill) -> str:
+    """按 SKILL_RULES 决定注入全文还是压缩版。"""
+    raw = (get_skill(skill) or "").strip()
+    if (os.environ.get("SKILL_RULES") or "full").strip().lower() == "condensed":
+        return condense(raw)
+    return raw
+
+
 def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "") -> str:
     """构造审查 prompt。
 
@@ -318,7 +349,7 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
     group_by = (os.environ.get("SEGMENT_GROUP_BY") or "skill").strip().lower()
     skills = sorted({s for seg in segments for s in seg.skills})
     # 规则全文注入，不压缩：单个 Skill 4,000–7,500 字，上下文完全够
-    skill_texts = {s: (get_skill(s) or "").strip() for s in skills}
+    skill_texts = {s: load_skill_text(s, get_skill) for s in skills}
 
     if group_by == "segment":
         per_call = int(os.environ.get("SEGMENT_PER_CALL", "3"))
