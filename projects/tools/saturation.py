@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -42,12 +43,17 @@ def run_round(index: int, inputs: Path, out_root: Path, extra: list[str]) -> dic
            "--input", str(inputs), "--out", str(target)] + extra
     started = time.perf_counter()
     print(f"  第 {index} 轮开始", flush=True)
-    result = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    result = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", env=env)
     elapsed = time.perf_counter() - started
     if result.returncode != 0:
         print(f"  第 {index} 轮失败：{result.stderr[-400:]}", flush=True)
         return {"round": index, "status": "failed", "error": result.stderr[-400:]}
-    tail = [l for l in result.stdout.splitlines() if "分段" in l or "完成" in l]
+    tail = [l for l in (result.stdout or "").splitlines()
+            if "分段" in l or "完成" in l]
     for line in tail[-4:]:
         print(f"    {line.strip()}", flush=True)
     return {"round": index, "status": "ok", "seconds": round(elapsed, 1)}
