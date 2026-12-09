@@ -119,24 +119,6 @@ def parse_source(source: Path, work: Path):
 # ---------------------------------------------------------------- 加法层
 
 
-def condense(text: str, limit: int = 1600) -> str:
-    if len(text) <= limit:
-        return text.strip()
-    kept, capture = [], False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            capture = any(key in line for key in ("审查范围", "可审查", "检查要点"))
-            if capture:
-                kept.append(line)
-            continue
-        if capture:
-            kept.append(line)
-        elif line.lstrip().startswith("- [ ]"):
-            kept.append(line)
-    body = "\n".join(kept).strip()
-    return body[:limit] if len(body) > limit else body
-
-
 SYSTEM_RULES = (
     "你是 GB/T 1.1-2020 标准审查执行器。只依据给定 Skill 和待审材料审查，只输出 JSON："
     '{"checks":[...],"findings":[...]}\n'
@@ -155,13 +137,24 @@ SYSTEM_RULES = (
 )
 
 
-def build_prompt(batch, doc_index, skill_texts) -> str:
-    skills = []
-    for segment in batch:
-        for skill in segment.skills:
-            if skill not in skills:
-                skills.append(skill)
+def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "") -> str:
+    """构造审查 prompt。
+
+    focus_skill 非空时只注入这一个 Skill 的全文规则（同 Skill 跨段批处理）。
+    为空时退回旧行为：注入这批段涉及的所有 Skill。
+    """
+    if focus_skill:
+        skills = [focus_skill]
+    else:
+        skills = []
+        for segment in batch:
+            for skill in segment.skills:
+                if skill not in skills:
+                    skills.append(skill)
     parts = [SYSTEM_RULES, ""]
+    if focus_skill:
+        parts.append(f"本次只审查这一个 Skill：{focus_skill}。"
+                     f"其余类别的规则不在本次范围内，即使发现问题也不要报。\n")
     for skill in skills:
         text = skill_texts.get(skill) or ""
         if text:
@@ -181,7 +174,10 @@ def build_prompt(batch, doc_index, skill_texts) -> str:
 
     for segment in batch:
         parts.append(f"【待审材料】\n{segment.text.strip()}\n")
-    parts.append("规则依据填实际命中的 skill 与规则编号，例如 08_clause_types#1。")
+    if focus_skill:
+        parts.append(f"规则依据填 {focus_skill}#编号。")
+    else:
+        parts.append("规则依据填实际命中的 skill 与规则编号，例如 08_clause_types#1。")
     return "\n".join(parts)
 
 
@@ -237,13 +233,41 @@ def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
     return best, dropped
 
 
-def _skill_of(item, batch) -> str:
+def locate_quote(doc, quote: str, fallback: int) -> tuple[int, str]:
+    """把 finding 的引文定位到全文偏移。
+
+    定位失败不伪造位置：退回段起点但显式标记 UNRESOLVED，
+    否则后续任何基于偏移的分析都会被污染。
+    """
+    quote = str(quote or "").strip()
+    if quote:
+        offset = doc.text.find(quote)
+        if offset >= 0:
+            return offset, "exact"
+        # 去掉空白再试一次，容忍换行与空格差异
+        compact = re.sub(r"\s+", "", quote)
+        if compact:
+            joined = re.sub(r"\s+", "", doc.text)
+            hit = joined.find(compact)
+            if hit >= 0:
+                # 压缩文本里的位置与原文不一致，只能标 partial
+                return fallback, "partial"
+    return fallback, "unresolved"
+
+
+def _skill_of(item, batch, focus_skill: str = "") -> tuple[str, str]:
+    """返回 (skill_id, 来源)。
+
+    按 Skill 分组时直接采信 focus_skill，不需要解析模型输出。
+    """
+    if focus_skill:
+        return focus_skill, "focus"
     rule = str(item.get("规则依据") or "")
     match = re.match(r"([0-9]{2}_[a-z_]+)", rule)
     if match and match.group(1) in VALID_SKILLS:
-        return match.group(1)
-    skills = [s for seg in batch for s in seg.skills]
-    return skills[0] if skills else ""
+        return match.group(1), "from_rule_ref"
+    # 规则依据里没有合法 Skill：记为 unknown，不静默回退到别的 Skill
+    return "", "unknown"
 
 
 VALID_SKILLS = {
@@ -257,7 +281,8 @@ VALID_SKILLS = {
 # 模型有时把「检查通过」也写成 finding
 NOT_A_PROBLEM = re.compile(
     r"^\s*无[。，；]?\s*$|不构成问题|符合要求|符合规定|无需修改|没有问题|"
-    r"经核实.{0,6}符合|为符合性确认")
+    r"经核实.{0,6}符合|为符合性确认|此项不成立|该检查项不成立|判断为不成立|"
+    r"无违规|未发现问题|不属于问题")
 
 
 def is_not_a_problem(item: dict) -> bool:
@@ -273,6 +298,11 @@ def is_not_a_problem(item: dict) -> bool:
 
 
 def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[dict], dict]:
+    """加法层。默认按 Skill 组织：一个 Skill 一次调用，规则全文注入。
+
+    同一 Skill 的多个段合在一次调用里，既保证规则完整，又不让多个
+    Skill 互相挤占注意力。SEGMENT_GROUP_BY=segment 可退回旧的按段分组。
+    """
     stats = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "errors": 0}
     if not use_model:
         return [], stats
@@ -284,14 +314,40 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
     if not model:
         raise RuntimeError("启用模型时必须设置 MODEL_NAME")
     client = LightAIClient()
-    skills = sorted({s for seg in segments for s in seg.skills})
-    skill_texts = {s: condense(get_skill(s) or "") for s in skills}
 
-    per_call = int(os.environ.get("SEGMENT_PER_CALL", "3"))
-    batches = [segments[i:i + per_call] for i in range(0, len(segments), per_call)]
+    group_by = (os.environ.get("SEGMENT_GROUP_BY") or "skill").strip().lower()
+    skills = sorted({s for seg in segments for s in seg.skills})
+    # 规则全文注入，不压缩：单个 Skill 4,000–7,500 字，上下文完全够
+    skill_texts = {s: (get_skill(s) or "").strip() for s in skills}
+
+    if group_by == "segment":
+        per_call = int(os.environ.get("SEGMENT_PER_CALL", "3"))
+        jobs = [(None, segments[i:i + per_call])
+                for i in range(0, len(segments), per_call)]
+    else:
+        # 按 Skill 分组：规则只注入一次，把这个 Skill 的所有段一并送上。
+        # 若单批材料过大，再按 SEGMENT_MAX_CHARS 切。
+        max_chars = int(os.environ.get("SEGMENT_MAX_CHARS", "12000"))
+        jobs = []
+        for skill in skills:
+            owned = [seg for seg in segments if skill in seg.skills]
+            if not owned:
+                continue
+            chunk, size = [], 0
+            for seg in owned:
+                if chunk and size + len(seg.text) > max_chars:
+                    jobs.append((skill, chunk))
+                    chunk, size = [], 0
+                chunk.append(seg)
+                size += len(seg.text)
+            if chunk:
+                jobs.append((skill, chunk))
+
+    trace.write("add_plan", group_by=group_by, jobs=len(jobs),
+                skills=len(skills))
     findings: list[dict] = []
-    for number, batch in enumerate(batches, 1):
-        prompt = build_prompt(batch, doc_index, skill_texts)
+    for number, (focus_skill, batch) in enumerate(jobs, 1):
+        prompt = build_prompt(batch, doc_index, skill_texts, focus_skill or "")
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -314,13 +370,18 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
         base_offset = min(seg.char_start for seg in batch)
         for item in batch_findings:
             if is_not_a_problem(item):
-                stats.setdefault("noise", 0)
                 stats["noise"] = stats.get("noise", 0) + 1
                 continue
             quote = str(item.get("问题原文") or "")
-            offset = doc.text.find(quote) if quote else -1
-            item["char_offset"] = offset if offset >= 0 else base_offset
-            item["skill_used"] = _skill_of(item, batch)
+            offset, status = locate_quote(doc, quote, base_offset)
+            item["char_offset"] = offset
+            item["locate_status"] = status
+            stats[f"locate_{status}"] = stats.get(f"locate_{status}", 0) + 1
+            skill, skill_source = _skill_of(item, batch, focus_skill)
+            item["skill_used"] = skill
+            item["skill_source"] = skill_source
+            if skill_source == "unknown":
+                stats["skill_unknown"] = stats.get("skill_unknown", 0) + 1
             item["source"] = "model"
             findings.append(item)
         trace.write("add_batch", batch=number, findings=len(batch_findings))
@@ -331,8 +392,12 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
 
 
 def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[list[dict], dict]:
-    stats = {"verify_calls": 0, "verify_prompt_tokens": 0, "dropped": 0}
+    stats = {"verify_calls": 0, "verify_prompt_tokens": 0,
+             "dropped": 0, "unverified": 0}
     if not use_verify or not findings:
+        # 未开启复核时全部标 UNVERIFIED，不能假装已核验
+        for item in findings:
+            item["verify_status"] = "skipped"
         return findings, stats
 
     from core.ai_client import LightAIClient
@@ -341,6 +406,12 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[
     client = LightAIClient()
     keep: list[dict] = []
     for index, item in enumerate(findings):
+        # 定位失败的不送复核：窗口本身是错的
+        if item.get("locate_status") == "unresolved":
+            item["verify_status"] = "unverified"
+            stats["unverified"] += 1
+            keep.append(item)
+            continue
         quote = str(item.get("问题原文") or "")
         offset = int(item.get("char_offset") or 0)
         window = doc.text[max(0, offset - 600):offset + len(quote) + 600]
@@ -362,16 +433,22 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[
             if getattr(response, "usage", None):
                 stats["verify_prompt_tokens"] += int(
                     response.usage.get("prompt_tokens") or 0)
-            verdict = parse_json(response.choices[0].message.content) or {}
+            verdict = parse_json(response.choices[0].message.content)
+            if not isinstance(verdict, dict) or "grounded" not in verdict:
+                raise ValueError("复核返回不符合 schema")
         except Exception as exc:  # noqa: BLE001
             trace.write("verify_error", index=index, error=str(exc)[:160])
-            keep.append(item)  # 复核失败保留，加法层不惩罚
+            item["verify_status"] = "unverified"
+            stats["unverified"] += 1
+            keep.append(item)
             continue
         item["verification"] = verdict
         if verdict.get("grounded") is False and quote:
+            item["verify_status"] = "dropped"
             stats["dropped"] += 1
             trace.write("verify_drop", index=index, note=verdict.get("note"))
             continue
+        item["verify_status"] = "verified"
         keep.append(item)
     return keep, stats
 
@@ -408,6 +485,9 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str) -> list[dict
             "skill_used": str(item.get("skill_used") or ""),
             "char_offset": item.get("char_offset"),
             "source": item.get("source") or "model",
+            "locate_status": item.get("locate_status") or "",
+            "skill_source": item.get("skill_source") or "",
+            "verify_status": item.get("verify_status") or "",
         } for item in items]
         prediction = {
             "checks": [{"检查项": segment.heading or segment.segment_id,
