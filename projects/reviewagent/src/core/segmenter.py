@@ -15,18 +15,6 @@ SUBCLAUSE_RE = re.compile(r"^(\d+(?:\.\d+)+)\s*(\S.*)$")
 ANNEX_RE = re.compile(r"^附录\s*([A-Z])\s*(?:[（(]\s*(?:规范性|资料性)\s*[)）])?\s*(.*)$")
 NAMED_RE = re.compile(r"^(前言|参考文献|引言|索引)$")
 
-KEYWORD_SKILLS = (
-    ("13_values_formulas", re.compile(r"\d\s*(?:[%‰℃]|mm|cm|km|kg|MPa|kW|Hz|dB|m/s|m²|m³)|\d+\.\d{2,}|公式")),
-    ("08_clause_types", re.compile(r"不应|不宜|必须|宜[^于]|应[^用力变急答该有予当届酬聘缴运市征试时对]")),
-    ("12_tables", re.compile(r"(?:^|\n)\s*表\s*[A-Z0-9]|\|[^\n]*\|")),
-    ("11_figures", re.compile(r"(?:^|\n)\s*图\s*[A-Z0-9]")),
-    ("09_references_citations", re.compile(r"参见|见\s*(?:第|附录|图|表|公式)")),
-    ("14_notes_examples_footnotes", re.compile(r"(?:^|\n)\s*(?:注|示例)\s*[:：\d]")),
-    ("02_structure_numbering", re.compile(r"(?:^|\n)\s*[a-z][)）]|\n\s*[—–]{1,2}\s|\d+[)）]")),
-)
-
-
-
 @dataclass
 class Segment:
     segment_id: str
@@ -94,42 +82,23 @@ def _heading_of(line: str) -> tuple[str, str] | None:
     return None
 
 
-def detect_skills(text: str) -> list[str]:
-    """段落局部规则：只按文本特征触发。"""
-    return [skill for skill, pattern in KEYWORD_SKILLS if pattern.search(text)]
-
-
 def denied_skills() -> set:
     """MODEL_SKILL_DENY 里的 Skill 不交给模型。"""
     raw = os.environ.get("MODEL_SKILL_DENY", "")
     return {item.strip() for item in raw.split(",") if item.strip()}
 
 
+ALL_SKILLS = (
+    "01_essential_elements", "02_structure_numbering", "03_document_title", "04_scope",
+    "05_normative_references", "06_terms_definitions", "07_main_text_elements", "08_clause_types",
+    "09_references_citations", "10_annexes", "11_figures", "12_tables",
+    "13_values_formulas", "14_notes_examples_footnotes", "16_language_expression",
+)
+
+
 def route_skills(segment: "Segment") -> list[str]:
-    """把全篇规则按内容归属分配到具体段落，每条全篇规则只审一次材料。"""
-    skills = set(detect_skills(segment.text))
-    kind = segment.kind
-    heading = segment.heading or ""
-    if kind == "preamble":
-        skills.update({"01_essential_elements", "03_document_title"})
-    if kind == "front":
-        skills.add("01_essential_elements")
-    if kind in {"back", "annex"}:
-        skills.add("10_annexes")
-    if kind == "chapter":
-        # 编号优先；Word 文档常见无编号的章标题，退回到标题文字
-        title = re.sub(r"^[\d.]+\s*", "", heading).strip()
-        if re.match(r"^\s*1\s", heading) or title in ("范围", "适用范围"):
-            skills.add("04_scope")
-        elif re.match(r"^\s*2\s", heading) or "规范性引用文件" in title:
-            skills.add("05_normative_references")
-        elif re.match(r"^\s*3\s", heading) or title in ("术语和定义", "术语", "基本术语"):
-            skills.add("06_terms_definitions")
-    if kind in {"chapter", "clause"}:
-        skills.add("07_main_text_elements")
-    # 语言表达含大量格式规则，已交给确定性代码；是否交给模型可配置
-    skills.add("16_language_expression")
-    return sorted(skills - denied_skills())
+    """将所有启用的审查规则交给每个审查单元。"""
+    return sorted(set(ALL_SKILLS) - denied_skills())
 
 
 def _line_at(offsets: list[int], position: int) -> int:

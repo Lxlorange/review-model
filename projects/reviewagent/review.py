@@ -32,13 +32,14 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from core.document import load  # noqa: E402
+from core.segmenter import ALL_SKILLS
 from core.segments import split  # noqa: E402
 from core import index as index_mod  # noqa: E402
 
 SUPPORTED = {".pdf", ".docx", ".md", ".txt"}
 PROFILES = ROOT / "projects/eval_runner/config.json"
 ENV_FILE = ROOT / "projects/eval_runner/.env"
-SKILL_DENY_DEFAULT = "16_language_expression"
+SKILL_DENY_DEFAULT = ""
 
 
 # ---------------------------------------------------------------- 环境
@@ -101,19 +102,30 @@ def mineru_convert(pdf: Path) -> str:
 
 
 def parse_source(source: Path, work: Path):
-    """返回 (StructuredDocument, 解析后文本路径)。"""
+    """返回 (StructuredDocument, 解析后文本路径)。
+
+    DOCX 走 LibreOffice → FODT：python-docx 会静默丢掉内容控件（w:sdt）里的
+    文字，实测关键引导语和文件名称都藏在控件里。可用 DOCX_PARSER=docx 切回旧解析。
+    """
     suffix = source.suffix.lower()
     work.mkdir(parents=True, exist_ok=True)
     path = work / f"{source.stem}.md"
     if suffix == ".docx":
-        doc = load(source)
+        mode = (os.environ.get("DOCX_PARSER") or "fodt").strip().lower()
+        if mode == "docx":
+            doc = load(source)
+        else:
+            from core.fodt import load_docx
+            doc = load_docx(source, work)
         path.write_text(doc.text, encoding="utf-8")
         return doc, path
     if suffix == ".pdf":
         path.write_text(mineru_convert(source), encoding="utf-8")
     else:
         shutil.copy2(source, path)
-    return load(path), path
+    doc = load(path)
+    path.write_text(doc.text, encoding="utf-8")
+    return doc, path
 
 
 # ---------------------------------------------------------------- 加法层
@@ -125,15 +137,17 @@ SYSTEM_RULES = (
     "只报告能在给定材料中直接核实的问题；无法确认时不报告。\n"
     "每条 finding 必须有：判断、所处位置、问题原文、存在的问题、修改建议、规则依据。\n"
     "问题原文必须逐字取自材料，不得改写。没有问题时 findings 为空数组。\n"
+    "合规、豁免、证据不足和撤回的判断均不得写入 findings。"
+    "每条 finding 的判断填违规，segment_id 填引文所在的待审单元编号。\n"
     "不要输出 Markdown 代码块。\n"
     "不审查标点、全半角、空格、字体等格式问题，这些由程序处理；"
-    "只审内容、结构、条款类型、引用。\n"
+    "只审内容、结构、条款类型、引用。自动编号可能未呈现在纯文本中，不能据此认定原件漏编号。\n"
     "如果某处判断需要看原文的页面图像（表格结构、图内标号、公式符号），"
     '可以在结果里加 "need_vision": {"page": 页码, "question": "你想确认什么"}，'
     "系统会补一次视觉检查。不要因为看不到就猜，也不要把猜测写成 finding。\n"
     "【重要】你只看得到待审材料这一小段，但系统会附上「全篇章级标题」「全篇图表清单」。"
     "判断某个要素是否缺失时，必须以这份全篇清单为准——清单里有的章，"
-    "不能因为本段没出现就说缺失。只有清单里确实没有，才能报缺失。"
+    "不能因为本段没出现就说缺失。清单可能截断或漏识别，未列出或本段未提及都不足以证明全篇缺失。"
 )
 
 
@@ -194,7 +208,7 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "") -> str:
     # 全篇结构先给，模型据此判断"某要素是否存在"
     summary = doc_index.summary()
     if summary:
-        parts.append("【全篇结构（判断要素是否缺失以此为准）】")
+        parts.append("【全篇结构索引（已识别项，省略号表示截断）】")
         parts.append(summary + "\n")
 
     start = min(s.char_start for s in batch)
@@ -204,7 +218,7 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "") -> str:
         parts.append(context + "\n")
 
     for segment in batch:
-        parts.append(f"【待审材料】\n{segment.text.strip()}\n")
+        parts.append(f"【待审材料 {segment.segment_id}】\n{segment.text.strip()}\n")
     if focus_skill:
         parts.append(f"规则依据填 {focus_skill}#编号。")
     else:
@@ -244,7 +258,14 @@ def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
         offset = item.get("char_offset") or 0
         problem = re.sub(r"\s+", "", str(item.get("存在的问题") or ""))[:20]
         hit_index = -1
+        if item.get("locate_status") == "unresolved":
+            best.append(item)
+            continue
         for index, existing in enumerate(best):
+            if existing.get("locate_status") == "unresolved":
+                continue
+            if existing.get("skill_used") != item.get("skill_used"):
+                continue
             e_offset = existing.get("char_offset") or 0
             e_problem = re.sub(r"\s+", "", str(existing.get("存在的问题") or ""))[:20]
             if offset == e_offset and problem == e_problem:
@@ -264,26 +285,33 @@ def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
     return best, dropped
 
 
-def locate_quote(doc, quote: str, fallback: int) -> tuple[int, str]:
-    """把 finding 的引文定位到全文偏移。
-
-    定位失败不伪造位置：退回段起点但显式标记 UNRESOLVED，
-    否则后续任何基于偏移的分析都会被污染。
-    """
-    quote = str(quote or "").strip()
-    if quote:
-        offset = doc.text.find(quote)
-        if offset >= 0:
-            return offset, "exact"
-        # 去掉空白再试一次，容忍换行与空格差异
-        compact = re.sub(r"\s+", "", quote)
-        if compact:
-            joined = re.sub(r"\s+", "", doc.text)
-            hit = joined.find(compact)
-            if hit >= 0:
-                # 压缩文本里的位置与原文不一致，只能标 partial
-                return fallback, "partial"
-    return fallback, "unresolved"
+def locate_quote(doc, quote, batch, segment_id):
+    """在待审单元内寻找唯一证据，归一化空白时保留原文坐标。"""
+    candidates = [seg for seg in batch if seg.segment_id == segment_id] or batch
+    quote = quote.strip()
+    compact = "".join(quote.split())
+    if compact:
+        for status in ("exact", "partial"):
+            hits = []
+            for seg in candidates:
+                body = doc.text[seg.char_start:seg.char_end]
+                needle = quote
+                if status == "partial":
+                    positions = [i for i, char in enumerate(body) if not char.isspace()]
+                    body = "".join(body[i] for i in positions)
+                    needle = compact
+                start = body.find(needle)
+                if start < 0:
+                    continue
+                if body.find(needle, start + 1) >= 0 or hits:
+                    return candidates[0].char_start, None, "unresolved"
+                end = start + len(needle)
+                if status == "partial":
+                    start, end = positions[start], positions[end - 1] + 1
+                hits.append((seg.char_start + start, seg.char_start + end, status))
+            if hits:
+                return hits[0]
+    return candidates[0].char_start, None, "unresolved"
 
 
 def _skill_of(item, batch, focus_skill: str = "") -> tuple[str, str]:
@@ -295,37 +323,10 @@ def _skill_of(item, batch, focus_skill: str = "") -> tuple[str, str]:
         return focus_skill, "focus"
     rule = str(item.get("规则依据") or "")
     match = re.match(r"([0-9]{2}_[a-z_]+)", rule)
-    if match and match.group(1) in VALID_SKILLS:
+    if match and match.group(1) in ALL_SKILLS:
         return match.group(1), "from_rule_ref"
     # 规则依据里没有合法 Skill：记为 unknown，不静默回退到别的 Skill
     return "", "unknown"
-
-
-VALID_SKILLS = {
-    "01_essential_elements", "02_structure_numbering", "03_document_title",
-    "04_scope", "05_normative_references", "06_terms_definitions",
-    "07_main_text_elements", "08_clause_types", "09_references_citations",
-    "10_annexes", "11_figures", "12_tables", "13_values_formulas",
-    "14_notes_examples_footnotes", "16_language_expression",
-}
-
-# 模型有时把「检查通过」也写成 finding
-NOT_A_PROBLEM = re.compile(
-    r"^\s*无[。，；]?\s*$|不构成问题|符合要求|符合规定|无需修改|没有问题|"
-    r"经核实.{0,6}符合|为符合性确认|此项不成立|该检查项不成立|判断为不成立|"
-    r"无违规|未发现问题|不属于问题")
-
-
-def is_not_a_problem(item: dict) -> bool:
-    problem = str(item.get("存在的问题") or "").strip()
-    if not problem:
-        return True
-    if NOT_A_PROBLEM.search(problem):
-        return True
-    quote = str(item.get("问题原文") or "").strip()
-    if not quote and not str(item.get("修改建议") or "").strip():
-        return True
-    return False
 
 
 def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[dict], dict]:
@@ -350,6 +351,9 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
     skills = sorted({s for seg in segments for s in seg.skills})
     # 规则全文注入，不压缩：单个 Skill 4,000–7,500 字，上下文完全够
     skill_texts = {s: load_skill_text(s, get_skill) for s in skills}
+
+    if any(not text for text in skill_texts.values()):
+        raise ValueError("启用的 Skill 缺少规则文本")
 
     if group_by == "segment":
         per_call = int(os.environ.get("SEGMENT_PER_CALL", "3"))
@@ -393,21 +397,28 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
             if getattr(response, "usage", None):
                 stats["prompt_tokens"] += int(response.usage.get("prompt_tokens") or 0)
                 stats["completion_tokens"] += int(response.usage.get("completion_tokens") or 0)
-            content = response.choices[0].message.content if response.choices else ""
+            choice = response.choices[0]
+            if choice.finish_reason == "length":
+                raise ValueError("审查输出达到 token 上限")
+            content = choice.message.content
         except Exception as exc:  # noqa: BLE001
             stats["errors"] += 1
             trace.write("add_error", batch=number,
                         error=f"{type(exc).__name__}: {exc}"[:200])
             continue
         parsed = parse_json(content)
-        batch_findings = (parsed or {}).get("findings") or []
-        base_offset = min(seg.char_start for seg in batch)
+        batch_findings = parsed.get("findings") if isinstance(parsed, dict) else None
+        if not isinstance(batch_findings, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("存在的问题"), str)
+                or not item["存在的问题"].strip()
+                for item in batch_findings):
+            stats["errors"] += 1
+            trace.write("add_error", batch=number, error="审查返回不符合 findings schema")
+            continue
         for item in batch_findings:
-            if is_not_a_problem(item):
-                stats["noise"] = stats.get("noise", 0) + 1
-                continue
             quote = str(item.get("问题原文") or "")
-            offset, status = locate_quote(doc, quote, base_offset)
+            offset, end, status = locate_quote(doc, quote, batch, item.get("segment_id"))
+            item["char_end"] = end
             item["char_offset"] = offset
             item["locate_status"] = status
             stats[f"locate_{status}"] = stats.get(f"locate_{status}", 0) + 1
@@ -425,9 +436,9 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace) -> tuple[list[di
 # ---------------------------------------------------------------- 减法层
 
 
-def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[list[dict], dict]:
+def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index) -> tuple[list[dict], dict]:
     stats = {"verify_calls": 0, "verify_prompt_tokens": 0,
-             "dropped": 0, "unverified": 0}
+             "dropped": 0, "unverified": 0, "errors": 0}
     if not use_verify or not findings:
         # 未开启复核时全部标 UNVERIFIED，不能假装已核验
         for item in findings:
@@ -438,6 +449,9 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[
 
     model = os.environ.get("MODEL_NAME") or ""
     client = LightAIClient()
+    from core.skill_store import get_skill
+    rules = {skill: get_skill(skill) for skill in {f.get("skill_used") for f in findings} if skill}
+    structure = doc_index.summary()
     keep: list[dict] = []
     for index, item in enumerate(findings):
         # 定位失败的不送复核：窗口本身是错的
@@ -448,14 +462,15 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[
             continue
         quote = str(item.get("问题原文") or "")
         offset = int(item.get("char_offset") or 0)
-        window = doc.text[max(0, offset - 600):offset + len(quote) + 600]
+        window = doc.text[max(0, offset - 600):(item.get("char_end") or offset + len(quote)) + 600]
         prompt = (
-            "你是标准审查复核员。只能依据下面的原文窗口判断，不要推测窗口外的内容。\n"
+            "你是标准审查复核员。依据规则全文、结构索引和原文窗口判断。缺少证据时不要推测。\n"
             '只输出 JSON：{"grounded":true/false,"rule_holds":true/false,'
             '"suggestion_minimal":true/false,"note":"一句话"}\n'
             "grounded：原文窗口里确有该问题原文。\n"
-            "rule_holds：规则前提成立。\n"
+            "rule_holds：原文确实违规，规则前提成立且无适用豁免。合规或无法证实违规时填 false。\n"
             "suggestion_minimal：修改建议是最小修改。\n\n"
+            f"【规则全文】\n{rules.get(item.get('skill_used')) or ''}\n【全篇结构索引】\n{structure}\n"
             f"【原文窗口】\n{window}\n\n"
             f"【待复核】\n问题原文：{quote}\n存在的问题：{item.get('存在的问题') or ''}\n"
             f"修改建议：{item.get('修改建议') or ''}\n规则依据：{item.get('规则依据') or ''}\n")
@@ -467,17 +482,23 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace) -> tuple[
             if getattr(response, "usage", None):
                 stats["verify_prompt_tokens"] += int(
                     response.usage.get("prompt_tokens") or 0)
-            verdict = parse_json(response.choices[0].message.content)
-            if not isinstance(verdict, dict) or "grounded" not in verdict:
+            choice = response.choices[0]
+            if choice.finish_reason == "length":
+                raise ValueError("复核输出达到 token 上限")
+            verdict = parse_json(choice.message.content)
+            if not isinstance(verdict, dict) or any(
+                    type(verdict.get(key)) is not bool
+                    for key in ("grounded", "rule_holds", "suggestion_minimal")):
                 raise ValueError("复核返回不符合 schema")
         except Exception as exc:  # noqa: BLE001
+            stats["errors"] += 1
             trace.write("verify_error", index=index, error=str(exc)[:160])
             item["verify_status"] = "unverified"
             stats["unverified"] += 1
             keep.append(item)
             continue
         item["verification"] = verdict
-        if verdict.get("grounded") is False and quote:
+        if not verdict["grounded"] or not verdict["rule_holds"]:
             item["verify_status"] = "dropped"
             stats["dropped"] += 1
             trace.write("verify_drop", index=index, note=verdict.get("note"))
@@ -518,10 +539,12 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str) -> list[dict
             "规则依据": str(item.get("规则依据") or ""),
             "skill_used": str(item.get("skill_used") or ""),
             "char_offset": item.get("char_offset"),
+            "char_end": item.get("char_end"),
             "source": item.get("source") or "model",
             "locate_status": item.get("locate_status") or "",
             "skill_source": item.get("skill_source") or "",
             "verify_status": item.get("verify_status") or "",
+            "verification": item.get("verification"),
         } for item in items]
         prediction = {
             "checks": [{"检查项": segment.heading or segment.segment_id,
@@ -629,7 +652,7 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
         judge.finish()
     trace.write("add_total", count=len(additions), dedup_dropped=dedup_dropped)
 
-    kept, sub_stats = subtract_layer(additions, doc, args.verify, trace)
+    kept, sub_stats = subtract_layer(additions, doc, args.verify, trace, doc_index)
     trace.write("subtract", kept=len(kept), **sub_stats)
 
     run_id = sha256_of(source)[:12] + "-" + datetime.now(
@@ -651,6 +674,10 @@ def review_one(source: Path, run_dir: Path, args) -> dict:
         "chars": len(doc.text),
         "degraded": doc.degraded,
         "segments": len(segments),
+        "headings": len(doc.headings()),
+        "routed_skills": sorted({skill for segment in segments for skill in segment.skills}),
+        "tables": len(doc.tables()),
+        "parsed_sha256": doc.sha256,
         "index_definitions": len(doc_index.definitions),
         "findings_before_verify": len(additions),
         "findings_after_verify": len(kept),
@@ -681,7 +708,7 @@ def collect_inputs(target: Path) -> list[Path]:
                 if path.is_file():
                     out.append(path)
                 else:
-                    print(f"  清单里的文件不存在：{path}", flush=True)
+                    raise FileNotFoundError(f"清单里的文件不存在：{path}")
             return out
         return [target]
     return [p for p in sorted(target.rglob("*"))
@@ -749,6 +776,8 @@ def main():
     print(f"\n完成 {ok}/{len(results)}")
     print(f"审查结果：{run_dir / 'outputs'}/*.jsonl（与 test_*.jsonl 同构）")
     print(f"运行记录：{record_path}")
+    if ok != len(results):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

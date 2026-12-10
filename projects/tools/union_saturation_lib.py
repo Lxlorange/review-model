@@ -2,122 +2,95 @@
 """把多轮 finding 按「位置 + Skill」聚类，供饱和试验调用。
 
 判定规则：
-  位置  同一行、相邻行，或证据片段在原文中有重叠
+  位置  引文区间重叠且起点接近，或长引文间有充分重叠
   Skill 必须相同；同一位置不同 Skill 分别计数
 """
 
 from __future__ import annotations
 
-import re
+import json
 from collections import defaultdict
-from pathlib import Path
-
-DOC_DIRS = (
-    "data/inputs/docx_sources",
-    "data/inputs/review",
-    "data/inputs/prod_review/docs/train",
-)
 
 
-class Document:
-    """缓存原文，提供偏移到行号与片段重叠判断。"""
-
-    def __init__(self, text: str):
-        self.text = text
-        self.starts = []
-        cursor = 0
-        for line in text.split("\n"):
-            self.starts.append(cursor)
-            cursor += len(line) + 1
-
-    def line_of(self, offset: int) -> int:
-        if offset <= 0 or not self.starts:
-            return 0
-        low, high = 0, len(self.starts) - 1
-        while low < high:
-            mid = (low + high + 1) // 2
-            if self.starts[mid] <= offset:
-                low = mid
-            else:
-                high = mid - 1
-        return low
-
-    def span(self, offset: int, quote: str):
-        start = self.text.find(quote) if quote else -1
-        if start < 0:
-            start = offset if isinstance(offset, int) and offset >= 0 else None
-        if start is None:
-            return None
-        return (start, start + len(quote or ""))
-
-    def same_place(self, a, b) -> bool:
-        """同一处问题：起点接近且引文长度相近。
-
-        只看区间重叠会误合相邻的独立问题（如表题与表头），
-        因此要求起点差在窗口内，且长度不成倍差。
-        """
-        if a is None or b is None:
-            return False
-        start_gap = abs(a[0] - b[0])
-        len_a = a[1] - a[0]
-        len_b = b[1] - b[0]
-        if start_gap <= 5:
-            return True
-        # 起点差较大时，只有区间强重叠且长度接近才算同一处
-        if len_a <= 0 or len_b <= 0:
-            return False
-        overlap = min(a[1], b[1]) - max(a[0], b[0])
-        if overlap <= 0:
-            return False
-        smaller = min(len_a, len_b)
-        return overlap >= smaller * 0.8 and start_gap <= smaller * 0.5
+def collect_round(directory, documents):
+    """每个偏移均使用该轮归档的解析正文，跨轮比较同一份文本。"""
+    run = {}
+    for path in sorted((directory / "outputs").glob("*.jsonl")):
+        doc_id = path.stem
+        snapshot = directory / "work" / doc_id / f"{doc_id}.md"
+        text = snapshot.read_text(encoding="utf-8")
+        if doc_id in documents and text != documents[doc_id]:
+            raise ValueError(f"{directory}: {doc_id} 的解析文本与前轮不同")
+        documents[doc_id] = text
+        findings = []
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    findings.extend(json.loads(line)["prediction_json"]["findings"])
+        run[doc_id] = findings
+    if not run or run.keys() != documents.keys():
+        raise ValueError(f"{directory}: 审查文档不齐")
+    return run
 
 
-def find_doc(doc_id: str, root: Path) -> Document | None:
-    import sys
-
-    src = root / "projects/reviewagent/src"
-    if str(src) not in sys.path:
-        sys.path.insert(0, str(src))
-    from core.document import load
-
-    for base in DOC_DIRS:
-        for suffix in (".docx", ".md", ".txt"):
-            path = root / base / f"{doc_id}{suffix}"
-            if path.is_file():
-                return Document(load(path).text)
+def evidence_span(text, finding):
+    if finding.get("locate_status") == "unresolved" or finding.get("verify_status") == "unverified":
+        return None
+    quote = str(finding.get("问题原文") or "").strip()
+    if not quote:
+        return None
+    start = finding.get("char_offset")
+    if isinstance(start, int) and 0 <= start < len(text):
+        if text.startswith(quote, start):
+            return start, start + len(quote)
+        end = finding.get("char_end")
+        if isinstance(end, int) and start < end <= len(text):
+            if "".join(text[start:end].split()) == "".join(quote.split()):
+                return start, end
+    # 旧结果可能没有可靠的偏移；只有逐字唯一命中才可恢复坐标。
+    start = text.find(quote)
+    if start >= 0 and text.find(quote, start + 1) < 0:
+        return start, start + len(quote)
     return None
 
 
-def cluster_rounds(runs: list[dict], root: Path,
+def same_place(a, b):
+    gap = abs(a[0] - b[0])
+    if a[1] <= b[0] or b[1] <= a[0]:
+        return False
+    if gap <= 5:
+        return True
+    smaller = min(a[1] - a[0], b[1] - b[0])
+    overlap = min(a[1], b[1]) - max(a[0], b[0])
+    return overlap >= smaller * 0.8 and gap <= smaller * 0.5
+
+
+def cluster_rounds(runs: list[dict], documents: dict[str, str],
                    judge=None) -> tuple[list[dict], list[dict]]:
     """逐轮累加聚类，返回 (曲线, 并集清单)。
 
     judge 为 None 时只按位置判定；传入 Judge 实例时，
     位置相同但问题描述不同的一对会再问一次裁判。
     """
-    cache: dict[str, Document | None] = {}
+    excluded = []
     clusters: dict[str, list[dict]] = defaultdict(list)
 
     for round_index, run in enumerate(runs):
+        excluded.append(0)
+        if run.keys() != documents.keys():
+            raise ValueError(f"第 {round_index + 1} 轮的文档集合不一致")
         for doc_id, findings in run.items():
-            if doc_id not in cache:
-                cache[doc_id] = find_doc(doc_id, root)
-            doc = cache[doc_id]
-            if doc is None:
-                continue
             for finding in findings:
                 skill = str(finding.get("skill_used") or "")
-                offset = int(finding.get("char_offset") or 0)
-                quote = str(finding.get("问题原文") or "")
-                span = doc.span(offset, quote)
+                span = evidence_span(documents[doc_id], finding)
                 if span is None or not skill:
+                    excluded[-1] += 1
                     continue
                 hit = None
                 for item in clusters[doc_id]:
                     if item["skill"] != skill:
                         continue
-                    if not doc.same_place(item["span"], span):
+                    if not same_place(item["span"], span):
                         continue
                     if judge is not None and not judge.same(item["samples"][0], finding):
                         continue
@@ -131,17 +104,20 @@ def cluster_rounds(runs: list[dict], root: Path,
                 else:
                     hit["rounds"].add(round_index)
                     hit["samples"].append(finding)
-                    low = min(hit["span"][0], span[0])
-                    high = max(hit["span"][1], span[1])
-                    hit["span"] = (low, high)
 
     curve, previous = [], 0
+    previous_by_doc = dict.fromkeys(documents, 0)
     for n in range(1, len(runs) + 1):
-        total = sum(1 for items in clusters.values() for it in items
-                    if min(it["rounds"]) < n)
+        by_doc = {doc_id: sum(min(item["rounds"]) < n for item in clusters[doc_id])
+                  for doc_id in documents}
+        delta = {key: value - previous_by_doc[key] for key, value in by_doc.items()}
+        previous_by_doc = by_doc
+        total = sum(by_doc.values())
         added = total - previous
         curve.append({"n": n, "union": total, "added": added,
-                      "growth": (added / previous) if previous else None})
+                      "growth": (added / previous) if previous else None,
+                      "by_document": {key: {"union": value, "added": delta[key]} for key, value in by_doc.items()},
+                      "excluded": excluded[n - 1]})
         previous = total
 
     rows = []
@@ -155,8 +131,10 @@ def cluster_rounds(runs: list[dict], root: Path,
                 "char_end": item["span"][1],
                 "rounds": sorted(item["rounds"]),
                 "agreement": f"{len(item['rounds'])}/{len(runs)}",
-                "original_text": str(first.get("问题原文") or "")[:120],
-                "problem": str(first.get("存在的问题") or "")[:200],
+                "original_text": documents[doc_id][item["span"][0]:item["span"][1]],
+                "problem": str(first.get("存在的问题") or ""),
+                "suggestion": first.get("修改建议") or "",
+                "rule": first.get("规则依据") or "",
                 "source": first.get("source") or "",
             })
     return curve, rows

@@ -66,7 +66,7 @@ class DocumentIndex:
         lines = []
         if self.sections:
             titles = "、".join(title for title, _ in self.sections[:max_items])
-            lines.append(f"- 全篇章级标题：{titles}")
+            lines.append(f"- 全篇章级标题：{titles}" + ("…" if len(self.sections) > max_items else ""))
         for kind, label in (("figure", "图"), ("table", "表"), ("appendix", "附录")):
             items = self.by_kind(kind)
             if not items:
@@ -79,7 +79,7 @@ class DocumentIndex:
     def context_for(self, start: int, end: int, radius: int = 3000) -> str:
         """给定范围，返回附近相关的定义清单，供该段落审查使用。"""
         near = [item for item in self.definitions
-                if abs(item.char_start - start) <= radius]
+                if start - radius <= item.char_start <= end + radius]
         if not near:
             return ""
         lines = ["【本段附近出现的图表/附录定义】"]
@@ -108,7 +108,7 @@ def build(doc: StructuredDocument) -> DocumentIndex:
         if block.kind == "heading" and re.match(r"^目\s*次$", text):
             in_toc = True
             continue
-        if block.kind == "heading" and re.match(r"^(前言|引言|1\s)", text):
+        if block.kind == "heading" and not TOC_LIKE.search(text):
             in_toc = False
         if in_toc or TOC_LIKE.search(text):
             continue
@@ -174,7 +174,7 @@ def build(doc: StructuredDocument) -> DocumentIndex:
         text = block.text.strip()
         if not text:
             continue
-        if "章标题" in style or (block.level == 1 and block.order.isdigit()) or                 text in ("前言", "引言", "目次", "参考文献", "索引"):
+        if "章标题" in style or block.level == 1 or text in ("前言", "引言", "目次", "参考文献", "索引"):
             index.sections.append((text, block.char_start))
 
     index.definitions.sort(key=lambda x: x.char_start)

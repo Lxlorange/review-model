@@ -70,6 +70,8 @@ def collect_items(manifest: dict, manifest_path: Path) -> list[dict]:
                 "suggestion": finding.get("suggestion") or "",
                 "finding_index": index,
                 "sample_id": f"{stem}#{index}",
+                "agreement": finding.get("agreement") or "",
+                "rounds": finding.get("rounds") or [],
             })
     return items
 
@@ -116,13 +118,16 @@ def build_page(items: list[dict], state: dict) -> str:
         page = page_of(text, start)
         page_badge = (f'<span class="page">第 {page} 页</span>' if page else
                       '<span class="page warn">无页码</span>')
+        agree = item.get("agreement") or ""
+        agree_badge = (f'<span class="reflect">出现 {html.escape(agree)}</span>'
+                       if agree else "")
         cards.append(f"""
 <article class="card" data-key="{html.escape(key)}" data-doc="{html.escape(item['doc'])}">
   <header>
     <span class="idx">#{index + 1}</span>
     <span class="doc">{html.escape(item['doc'])}</span>
     <span class="skill">{html.escape(item['skill_used'])}</span>
-    {page_badge}
+    {page_badge}{agree_badge}
   </header>
   <div class="ctx">{html.escape(piece[:ms])}<mark>{html.escape(piece[ms:me])}</mark>{html.escape(piece[me:])}</div>
   <div class="claim">
@@ -153,6 +158,7 @@ main{{max-width:1080px;margin:0 auto;padding:16px}}
 .skill{{background:#ddf4ff;color:#0969da;padding:1px 6px;border-radius:4px}}
 .page{{background:#eaeef2;padding:1px 6px;border-radius:4px}}
 .page.warn{{background:#fff1e5;color:#953800}}
+.reflect{{background:#e6f4ea;color:#116329;padding:1px 6px;border-radius:4px;font-weight:600}}
 .ctx{{padding:12px;white-space:pre-wrap;word-break:break-word;
   font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:1.75;
   max-height:240px;overflow:auto;background:#fcfcfd}}

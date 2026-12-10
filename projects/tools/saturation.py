@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -22,28 +23,74 @@ if str(ROOT / "projects/tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "projects/tools"))
 
 
-def load_env(path: Path) -> None:
-    import os
-    if not path.is_file():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip())
+from projects.reviewagent import review
+from union_saturation_lib import cluster_rounds, collect_round
 
 
-def run_round(index: int, inputs: Path, out_root: Path, extra: list[str]) -> dict:
+def freeze_config(out_root, hashes, args, settings):
+    files = [Path(__file__), Path(__file__).with_name("union_saturation_lib.py"),
+             Path(review.__file__), *sorted(review.SRC.glob("core/*.py")),
+             *sorted((review.SRC.parent / "skills").glob("*.md"))]
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    config = {
+        "inputs": hashes, "skills": list(review.ALL_SKILLS), "index_radius": 3000,
+        "pipeline_sha256": digest.hexdigest(), "settings": settings,
+        "profile": json.loads(review.PROFILES.read_text(encoding="utf-8"))["profiles"]["dsv4f"],
+        "verify": not args.no_verify, "vision": args.vision,
+    }
+    path = out_root / "baseline.json"
+    if path.exists():
+        if json.loads(path.read_text(encoding="utf-8")) != config:
+            raise SystemExit("配置、代码或输入已改变，请为新基线指定独立的 --out")
+    elif any(out_root.glob("round_*")):
+        raise SystemExit("此目录已有未记录基线的历史轮次，请指定新的 --out")
+    else:
+        path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def complete_round(directory, inputs):
+    records = sorted(directory.glob("run_*.json"))
+    if not records:
+        return False
+    try:
+        record = json.loads(records[-1].read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return False
+    items = record["items"]
+    if {item.get("doc_id") for item in items} != set(inputs):
+        return False
+    for item in items:
+        key = item["doc_id"]
+        path = directory / "outputs" / f"{key}.jsonl"
+        snapshot = directory / "work" / key / f"{key}.md"
+        if (item.get("input_sha256") != inputs[key] or not path.is_file() or not snapshot.is_file()
+                or not item.get("segments") or not item["add_stats"]["calls"]
+                or set(item.get("routed_skills", ())) != set(review.ALL_SKILLS)
+                or (record["vision"] and not item["vision"]["available"])
+                or item["add_stats"]["errors"] or item["sub_stats"]["errors"]):
+            return False
+        text = snapshot.read_text(encoding="utf-8")
+        if hashlib.sha256(text.encode()).hexdigest() != item["parsed_sha256"]:
+            return False
+        with path.open(encoding="utf-8") as handle:
+            if sum(bool(line.strip()) for line in handle) != item["segments"]:
+                return False
+    return {p.stem for p in (directory / "outputs").glob("*.jsonl")} == set(inputs)
+
+
+def run_round(index: int, inputs: Path, out_root: Path, extra: list[str], hashes, settings) -> dict:
     target = out_root / f"round_{index:02d}"
-    if (target / "outputs").is_dir() and list((target / "outputs").glob("*.jsonl")):
+    if complete_round(target, hashes):
         print(f"  第 {index} 轮已存在，跳过", flush=True)
         return {"round": index, "reused": True}
     cmd = [sys.executable, "-m", "projects.reviewagent.review",
            "--input", str(inputs), "--out", str(target)] + extra
     started = time.perf_counter()
     print(f"  第 {index} 轮开始", flush=True)
-    env = dict(os.environ)
+    env = {**os.environ, **settings}
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     result = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
@@ -51,28 +98,25 @@ def run_round(index: int, inputs: Path, out_root: Path, extra: list[str]) -> dic
     elapsed = time.perf_counter() - started
     if result.returncode != 0:
         print(f"  第 {index} 轮失败：{result.stderr[-400:]}", flush=True)
-        return {"round": index, "status": "failed", "error": result.stderr[-400:]}
+        raise SystemExit(f"第 {index} 轮失败：{(result.stderr or result.stdout)[-1000:]}")
     tail = [l for l in (result.stdout or "").splitlines()
             if "分段" in l or "完成" in l]
     for line in tail[-4:]:
         print(f"    {line.strip()}", flush=True)
+    if not complete_round(target, hashes):
+        raise SystemExit(f"第 {index} 轮未完整完成，请检查 {target} 的运行记录后用同一命令重试")
     return {"round": index, "status": "ok", "seconds": round(elapsed, 1)}
 
 
-def collect(round_dir: Path) -> dict[str, list[dict]]:
-    """一轮的 finding，按文档分。"""
-    out: dict[str, list[dict]] = {}
-    for path in sorted((round_dir / "outputs").glob("*.jsonl")):
-        doc_id = path.stem
-        findings = []
-        for line in path.open(encoding="utf-8"):
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            for item in row["prediction_json"].get("findings") or []:
-                findings.append(item)
-        out[doc_id] = findings
-    return out
+def write_summary(out_root, summary, rows):
+    for name, content in (
+        ("union.jsonl", "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)),
+        ("saturation.json", json.dumps(summary, ensure_ascii=False, indent=2) + "\n"),
+    ):
+        target = out_root / name
+        temp = target.with_suffix(".tmp")
+        temp.write_text(content, encoding="utf-8")
+        temp.replace(target)
 
 
 def main():
@@ -80,17 +124,30 @@ def main():
     parser.add_argument("--input", default="data/inputs/docx_sources/three_docs.jsonl")
     parser.add_argument("--out", default="data/runs/saturation")
     parser.add_argument("--rounds", type=int, default=8)
-    parser.add_argument("--no-verify", action="store_true", default=True)
-    parser.add_argument("--vision", action="store_true", default=True)
+    parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--vision", action="store_true")
     parser.add_argument("--pause", type=int, default=60, help="轮间隔秒数")
+    parser.add_argument("--patience", type=int, default=3, help="首轮后连续多少完整轮零新增停止；0 关闭早停")
+    parser.add_argument("--batch-segments", type=int, default=4)
+    parser.add_argument("--batch-chars", type=int, default=6000)
     args = parser.parse_args()
+    if min(args.rounds, args.batch_segments, args.batch_chars) < 1 or min(args.patience, args.pause) < 0:
+        parser.error("轮数及批大小须为正，patience 和 pause 须非负")
 
-    load_env(ROOT / "projects/eval_runner/.env")
+    review.load_env_file(review.ENV_FILE)
     inputs = ROOT / args.input
     out_root = ROOT / args.out
     out_root.mkdir(parents=True, exist_ok=True)
 
-    extra = []
+    sources = review.collect_inputs(inputs)
+    hashes = {s.stem: review.sha256_of(s) for s in sources}
+    if not sources or len(hashes) != len(sources):
+        raise SystemExit("输入必须包含至少一篇文档，且文档文件名不能重名")
+    settings = {"DOCX_PARSER": "fodt", "SKILL_RULES": "full", "SEGMENT_GROUP_BY": "skill",
+                "SEGMENT_PER_CALL": str(args.batch_segments), "SEGMENT_MAX_CHARS": str(args.batch_chars),
+                "SEGMENT_MAX_TOKENS": "8192"}
+    freeze_config(out_root, hashes, args, settings)
+    extra = ["--profile", "dsv4f"]
     if args.no_verify:
         extra.append("--no-verify")
     if args.vision:
@@ -99,33 +156,28 @@ def main():
     print(f"输入 {inputs}", flush=True)
     print(f"轮数 {args.rounds}，每轮间隔 {args.pause}s，参数 {extra}", flush=True)
 
-    records = []
+    existing_rounds = [int(p.name[6:]) for p in out_root.glob("round_*") if p.name[6:].isdigit()]
+    last_existing = max(existing_rounds, default=0)
+    if args.rounds < last_existing:
+        parser.error(f"--rounds 不能小于此实验已启动的轮数 {last_existing}")
+    records, runs, documents = [], [], {}
+    quiet = 0
     for index in range(1, args.rounds + 1):
-        records.append(run_round(index, inputs, out_root, extra))
-        if index < args.rounds:
+        records.append(run_round(index, inputs, out_root, extra, hashes, settings))
+        runs.append(collect_round(out_root / f"round_{index:02d}", documents))
+        curve, rows = cluster_rounds(runs, documents)
+        quiet = quiet + 1 if index > 1 and curve[-1]["added"] == 0 else 0
+        converged = bool(args.patience and quiet >= args.patience)
+        summary = {"input": args.input, "rounds": index, "curve": curve, "union_total": len(rows),
+                   "patience": args.patience, "zero_added_rounds": quiet,
+                   "converged": converged, "records": records}
+        if index >= last_existing:
+            write_summary(out_root, summary, rows)
+        print(f"  新增 {curve[-1]['added']}，累计 {len(rows)}，连续零新增 {quiet} 轮", flush=True)
+        if converged and index >= last_existing:
+            break
+        if index < args.rounds and not (out_root / f"round_{index + 1:02d}").exists():
             time.sleep(args.pause)
-
-    # 聚类
-    from union_saturation_lib import cluster_rounds
-    runs = []
-    for index in range(1, args.rounds + 1):
-        directory = out_root / f"round_{index:02d}"
-        if (directory / "outputs").is_dir():
-            runs.append(collect(directory))
-    curve, rows = cluster_rounds(runs, ROOT)
-
-    summary = {
-        "input": args.input,
-        "rounds": len(runs),
-        "curve": curve,
-        "union_total": curve[-1]["union"] if curve else 0,
-        "records": records,
-    }
-    (out_root / "saturation.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    with (out_root / "union.jsonl").open("w", encoding="utf-8", newline="\n") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     print("\n=== 饱和曲线 ===", flush=True)
     print(f"{'N':>3}{'并集':>8}{'新增':>7}{'增幅':>8}", flush=True)
@@ -133,6 +185,7 @@ def main():
         growth = point.get("growth")
         print(f"{point['n']:>3}{point['union']:>8}{point['added']:>7}"
               f"{('' if growth is None else f'{growth:+.1%}'):>8}", flush=True)
+    print("达到零新增停止条件" if converged else "已到轮数上限，尚未判定收敛")
     print(f"\n最终并集 {summary['union_total']} 条", flush=True)
     print(f"明细 {out_root / 'union.jsonl'}", flush=True)
 

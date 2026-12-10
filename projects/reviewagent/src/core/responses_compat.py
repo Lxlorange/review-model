@@ -142,7 +142,10 @@ def _to_chat_response(data, requested_model):
         "total_tokens": int(usage.get("total_tokens") or prompt_tokens + completion_tokens),
     }
     message = Message(role="assistant", content=content, tool_calls=tool_calls)
-    choice = Choice(message, finish_reason="tool_calls" if tool_calls else "stop")
+    finish_reason = "tool_calls" if tool_calls else "stop"
+    if data.get("status") == "incomplete":
+        finish_reason = "length"
+    choice = Choice(message, finish_reason=finish_reason)
     return ChatCompletionResponse([choice], usage=normalized_usage, model=data.get("model") or requested_model)
 
 
