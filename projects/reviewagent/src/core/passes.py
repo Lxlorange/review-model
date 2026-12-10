@@ -5,11 +5,25 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 
 from core.prompts import LAYOUT_RULES, build_prompt, load_skill_text
 from core.segmenter import ALL_SKILLS
 from core.batching import PromptBudget, ReviewJob, review_jobs
 from collections import deque
+
+# 外部端点的瞬时失败重试；持续失败仍作废整轮，不静默吞掉
+TRANSIENT_RETRIES = int(os.environ.get("REVIEW_RETRIES") or 2)
+RETRY_BACKOFF_S = float(os.environ.get("REVIEW_RETRY_BACKOFF_S") or 3)
+
+TRANSIENT_MARKERS = (
+    "502", "503", "504", "429", "timeout", "timed out", "connection",
+    "temporarily", "overloaded", "rate limit", "bad gateway", "gateway time-out",
+)
+
+
+def _transient(detail: str) -> bool:
+    return any(marker in detail for marker in TRANSIENT_MARKERS)
 
 
 def parse_json(text: str):
@@ -201,49 +215,65 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
                         error="单元和必要旁证超过窗口", estimated=job.tokens, budget=budget.limit)
             continue
         length_limited = False
-        try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": job.prompt}],
-                temperature=0, seed=42, max_tokens=budget.output)
-            stats["calls"] += 1
-            if getattr(response, "usage", None):
-                stats["prompt_tokens"] += int(response.usage.get("prompt_tokens") or 0)
-                stats["completion_tokens"] += int(response.usage.get("completion_tokens") or 0)
-            choice = response.choices[0]
-            if choice.finish_reason == "length":
-                length_limited = True
-                raise ValueError("审查输出达到 token 上限")
-            content = choice.message.content
-        except Exception as exc:  # noqa: BLE001
-            detail = str(exc).lower()
-            length_limited = length_limited or any(marker in detail for marker in (
-                "context_length_exceeded", "maximum context length", "context window",
-                "input is too long", "max_output_tokens reached", "没有返回正文或工具调用：max_output_tokens"))
+        parsed = None
+        last_error = ""
+        for attempt in range(1 + TRANSIENT_RETRIES):
+            try:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": job.prompt}],
+                    temperature=0, seed=42, max_tokens=budget.output)
+                stats["calls"] += 1
+                if getattr(response, "usage", None):
+                    stats["prompt_tokens"] += int(response.usage.get("prompt_tokens") or 0)
+                    stats["completion_tokens"] += int(response.usage.get("completion_tokens") or 0)
+                choice = response.choices[0]
+                if choice.finish_reason == "length":
+                    length_limited = True
+                    raise ValueError("审查输出达到 token 上限")
+                content = choice.message.content
+            except Exception as exc:  # noqa: BLE001
+                detail = str(exc).lower()
+                length_limited = length_limited or any(marker in detail for marker in (
+                    "context_length_exceeded", "maximum context length", "context window",
+                    "input is too long", "max_output_tokens reached", "没有返回正文或工具调用：max_output_tokens"))
+                last_error = f"{type(exc).__name__}: {exc}"
+                if not length_limited and attempt < TRANSIENT_RETRIES and _transient(detail):
+                    trace.write("add_retry", batch=number, attempt=attempt, reason=last_error[:160])
+                    time.sleep(RETRY_BACKOFF_S * attempt)
+                    continue
+                break
+            parsed = parse_json(content)
+            batch_findings = parsed.get("findings") if isinstance(parsed, dict) else None
+            if isinstance(parsed, dict) and "findings" not in parsed and parsed.get("need_vision"):
+                batch_findings = []
+            if isinstance(batch_findings, list) and not any(
+                    not isinstance(item, dict) or not isinstance(item.get("存在的问题"), str)
+                    or not item["存在的问题"].strip()
+                    for item in batch_findings):
+                break
+            # schema 不合规：多半是截断或模型偶发，重试一次
+            last_error = "审查返回不符合 findings schema"
+            parsed = None
+            if attempt < TRANSIENT_RETRIES:
+                trace.write("add_retry", batch=number, attempt=attempt, reason=last_error)
+                time.sleep(RETRY_BACKOFF_S * attempt)
+                continue
+        if parsed is None:
             if length_limited and len(batch) > 1:
                 middle = len(batch) // 2
                 for part in (batch[middle:], batch[:middle]):
                     prompt = prompt_for(part, focus_skill)
                     jobs.appendleft(ReviewJob(focus_skill, part, prompt, budget.count(prompt)))
-                trace.write("add_split", batch=number, segments=scope, skill=focus_skill, reason=str(exc)[:200])
+                trace.write("add_split", batch=number, segments=scope, skill=focus_skill, reason=last_error[:200])
                 continue
             stats["errors"] += 1
             stats.setdefault("incomplete_segments", []).extend(scope)
-            trace.write("add_error", batch=number,
-                        error=f"{type(exc).__name__}: {exc}"[:200])
+            trace.write("add_error", batch=number, error=last_error[:200])
             continue
-        parsed = parse_json(content)
         batch_findings = parsed.get("findings") if isinstance(parsed, dict) else None
         if isinstance(parsed, dict) and "findings" not in parsed and parsed.get("need_vision"):
             batch_findings = []
-        if not isinstance(batch_findings, list) or any(
-                not isinstance(item, dict) or not isinstance(item.get("存在的问题"), str)
-                or not item["存在的问题"].strip()
-                for item in batch_findings):
-            stats["errors"] += 1
-            stats.setdefault("incomplete_segments", []).extend(scope)
-            trace.write("add_error", batch=number, error="审查返回不符合 findings schema")
-            continue
         needs = parsed.get("need_vision", [])
         if needs is None or needs is False:
             needs = []

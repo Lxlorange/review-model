@@ -111,6 +111,50 @@ class ToolCall:
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 
 
+def _collect_stream(streamed) -> Dict[str, Any]:
+    """把 SSE 增量拼回非流式响应结构，供下游按原格式解析。"""
+    content, reasoning = [], []
+    tool_calls: Dict[int, Dict[str, Any]] = {}
+    finish_reason, usage, model = "stop", {}, ""
+    for line in streamed.iter_lines():
+        if not line:
+            continue
+        line = line.decode("utf-8", "replace") if isinstance(line, bytes) else line
+        if not line.startswith("data:"):
+            continue
+        chunk = line[5:].strip()
+        if not chunk or chunk == "[DONE]":
+            continue
+        try:
+            event = json.loads(chunk)
+        except json.JSONDecodeError:
+            continue
+        model = event.get("model") or model
+        usage = event.get("usage") or usage
+        for choice in event.get("choices") or []:
+            finish_reason = choice.get("finish_reason") or finish_reason
+            delta = choice.get("delta") or {}
+            if delta.get("content"):
+                content.append(delta["content"])
+            if delta.get("reasoning_content"):
+                reasoning.append(delta["reasoning_content"])
+            for position, call in enumerate(delta.get("tool_calls") or []):
+                index = call.get("index", position)
+                slot = tool_calls.setdefault(index, {"id": "", "type": "function",
+                                                     "function": {"name": "", "arguments": ""}})
+                slot["id"] = call.get("id") or slot["id"]
+                func = call.get("function") or {}
+                slot["function"]["name"] += func.get("name") or ""
+                slot["function"]["arguments"] += func.get("arguments") or ""
+    message: Dict[str, Any] = {"role": "assistant", "content": "".join(content)}
+    if reasoning:
+        message["reasoning_content"] = "".join(reasoning)
+    if tool_calls:
+        message["tool_calls"] = [tool_calls[k] for k in sorted(tool_calls)]
+    return {"model": model, "choices": [{"message": message, "finish_reason": finish_reason,
+                                         "index": 0}], "usage": usage}
+
+
 def _parse_inline_tool_calls(msg_data: Dict[str, Any]):
     """
     解析 Qwen3 系模型的内联工具调用格式。
@@ -268,11 +312,26 @@ class ChatCompletions:
                             headers=headers,
                             json=payload,
                         )
-                    print(f"[api] <- {response.status_code} in {_t.time() - _req_start:.1f}s", flush=True)
-                    
-                    if response.status_code == 200:
-                        data = response.json()
-                        
+                        # 网关对长请求回 502/504；同样内容改流式再试一次
+                        if response.status_code in (502, 503, 504):
+                            print(f"[api]    {response.status_code} 非流式，改流式重试", flush=True)
+                            stream_payload = {**payload, "stream": True,
+                                              "stream_options": {"include_usage": True}}
+                            with http_client.stream("POST", url, headers=headers,
+                                                    json=stream_payload) as streamed:
+                                if streamed.status_code == 200:
+                                    response = None
+                                    data = _collect_stream(streamed)
+                                else:
+                                    response.read()
+                                    data = None
+                        elif response.status_code == 200:
+                            data = response.json()
+                        else:
+                            data = None
+                    print(f"[api] <- {'stream' if response is None else response.status_code} in {_t.time() - _req_start:.1f}s", flush=True)
+
+                    if data is not None:
                         choices = []
                         for choice_data in data.get("choices", []):
                             msg_data = choice_data.get("message", {})
@@ -316,7 +375,7 @@ class ChatCompletions:
                         resp_model = data.get("model", "")
                         return ChatCompletionResponse(choices, usage=usage, model=resp_model)
                     
-                    elif response.status_code in [429, 499]:
+                    elif response is not None and response.status_code in [429, 499]:
                         error_reasons = {
                             429: "Rate limit exceeded",
                             499: "Token usage limited",
@@ -337,7 +396,7 @@ class ChatCompletions:
                         
                         break
                     
-                    elif 500 <= response.status_code < 600:
+                    elif response is not None and 500 <= response.status_code < 600:
                         error_reasons = {
                             500: "Internal Server Error",
                             502: "Bad Gateway",
@@ -370,7 +429,7 @@ class ChatCompletions:
                         import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
                         key_short = key_masked
-                        raise Exception(f"[{timestamp}] API Error: {response.status_code} - {response.text}, Key: {key_short}...")
+                        raise Exception(f"[{timestamp}] API Error: {response.status_code} - {response.text[:300]}, Key: {key_short}...")
                         
                 except httpx.TimeoutException:
                     import time
