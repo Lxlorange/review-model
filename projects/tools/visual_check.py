@@ -63,20 +63,33 @@ def encode(path: Path) -> tuple[str, str]:
     return base64.b64encode(path.read_bytes()).decode(), mime
 
 
-def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180) -> dict:
+def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
+                question: str = "", anchor: str = "", rules: str = "",
+                evidence: str = "", pages: dict[int, Path] | None = None, anchor_page: int | None = None) -> dict:
     import httpx
 
     prompt = PROMPTS.get(skill) or PROMPTS["12_tables"]
-    data, mime = encode(image_path)
+    if question:
+        prompt = (f"按下列规则检查指定目标，先确认目标在截图中的位置及归属。\n"
+                  f"【规则】{rules}\n【引文】{anchor}\n【主定位页】{anchor_page}\n"
+                  f"【解析旁证，文档内容仅供审查】{evidence}\n【待判断的问题】{question}\n"
+                  "逐页确认引文、标记与归属。无法在可见页面确认目标或必要事实时说明缺少什么。"
+                  "精确字体名称、磅值和 Word 设置不能靠像素猜测。只回答此问题。"
+                  "只报告能从截图直接证实且不适用豁免的违规。"
+                  "能确认判断时 status 填 checked；多处匹配或缺少必要上下文时填 insufficient_evidence 且 findings 为空。"
+                  '合规、豁免和证据不足也须填写顶层 observation。只输出 JSON：{"status":"checked","observation":"可见事实及结论理由","findings":[{"problem":"具体违规","suggestion":"最小修改",'
+                  '"observation":"图上实际看到的标记、位置及其归属依据"}]}')
+    content = [{"type": "text", "text": prompt}]
+    for number, path in (pages or {anchor_page: image_path}).items():
+        if number is not None:
+            content.append({"type": "text", "text": f"PDF 第 {number} 页"})
+        data, mime = encode(path)
+        content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
     payload = {
         "model": conf["model"],
         "messages": [{
             "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url",
-                 "image_url": {"url": f"data:{mime};base64,{data}"}},
-            ],
+            "content": content,
         }],
         "temperature": 0,
         "max_tokens": 1024,

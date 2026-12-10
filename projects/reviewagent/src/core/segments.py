@@ -1,13 +1,4 @@
-# -*- coding: utf-8 -*-
-"""把结构化文档切成审查单元，供 segment_review 使用。
-
-与旧 `segmenter.split_document` 的区别：
-  - 结构来自解析器（Word 的编号 / Markdown 的标题），不靠正则猜
-  - 不跨标题合并，避免一个单元里混多个 Skill
-  - 超长单元在表格外切，保护表头
-
-    python -m projects.reviewagent.core.segments --path x.docx --dump
-"""
+"""按解析到的标题和块边界切分原文，保留文档坐标。"""
 
 from __future__ import annotations
 
@@ -16,11 +7,10 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.document import Block, StructuredDocument, load  # noqa: E402
-from core.segmenter import Segment, route_skills  # noqa: E402
+from core.segmenter import Segment, route_skills, split_document  # noqa: E402
 
 
 def _kind_of(block: Block) -> str:
@@ -47,50 +37,28 @@ def _kind_of(block: Block) -> str:
 
 def split(doc: StructuredDocument, max_chars: int = 3000) -> list[Segment]:
     """按标题切分；超长单元只在表格之外切。"""
-    units: list[tuple[str, str, list[Block]]] = []
-    current: list[Block] = []
-    current_kind, current_heading = "preamble", ""
+    if max_chars < 1:
+        raise ValueError("max_chars 必须大于 0")
+    if doc.source == "txt":
+        return split_document(doc.text, max_chars)
+    segments = []
+    kind, heading = ("preamble" if doc.headings() else "whole"), ""
+    start = end = 0
 
     def flush():
-        nonlocal current, current_kind, current_heading
-        if current:
-            units.append((current_kind, current_heading, current))
-        current = []
+        body = doc.text[start:end]
+        if body.strip():
+            segments.append(Segment("", kind, heading, body, start, end))
 
     for block in doc.blocks:
-        if block.kind == "heading":
+        if block.kind == "heading" or block.char_end - start > max_chars:
             flush()
-            current_kind = _kind_of(block) or "front"
-            current_heading = block.text.strip()
-            current.append(block)
-        else:
-            current.append(block)
+            start = block.char_start
+        if block.kind == "heading":
+            kind = _kind_of(block) or "heading"
+            heading = block.display_heading.strip()
+        end = block.char_end
     flush()
-
-    segments: list[Segment] = []
-    for kind, heading, blocks in units:
-        text = "\n".join(b.text for b in blocks).strip()
-        if not text:
-            continue
-        start = blocks[0].char_start
-        end = blocks[-1].char_end
-        if len(text) <= max_chars:
-            segments.append(Segment("", kind, heading, text, start, end))
-            continue
-        # 超长：按块累积，表格不拆
-        bucket, size = [], 0
-        for block in blocks:
-            if bucket and size + len(block.text) > max_chars:
-                body = "\n".join(b.text for b in bucket).strip()
-                segments.append(Segment("", kind, heading if bucket[0] is blocks[0] else "",
-                                        body, bucket[0].char_start, bucket[-1].char_end))
-                bucket, size = [], 0
-            bucket.append(block)
-            size += len(block.text)
-        if bucket:
-            body = "\n".join(b.text for b in bucket).strip()
-            segments.append(Segment("", kind, heading if bucket[0] is blocks[0] else "",
-                                    body, bucket[0].char_start, bucket[-1].char_end))
 
     for index, segment in enumerate(segments, 1):
         segment.segment_id = f"seg_{index}"
@@ -113,7 +81,7 @@ def main():
           f"无 Skill {empty}")
     from collections import Counter
     print("单元类型：", Counter(s.kind for s in segments))
-    print("长度 p50：", sorted(len(s.text) for s in segments)[len(segments) // 2])
+    print("长度 p50：", sorted(len(s.text) for s in segments)[len(segments) // 2] if segments else 0)
     if args.dump:
         for segment in segments[:25]:
             print(f"  {segment.segment_id:8} {segment.kind:10} "

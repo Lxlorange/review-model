@@ -11,13 +11,9 @@ Handles common issues:
 - Escape issues
 """
 
-import logging
 import re
 import json
 from typing import Any, Optional, Tuple
-
-
-logger = logging.getLogger(__name__)
 
 
 def extract_json_from_markdown(text: str) -> str:
@@ -266,20 +262,6 @@ def extract_json_array_or_object(text: str) -> str:
     return text
 
 
-def escape_special_chars(text: str) -> str:
-    """
-    Escape special characters inside strings that would break JSON.
-    
-    Handles:
-    - Unescaped quotes inside strings
-    - Backslashes
-    """
-    if not text:
-        return text
-    
-    return text
-
-
 def try_parse_json(text: str) -> Tuple[Optional[Any], str]:
     """
     Try to parse JSON with multiple fallback strategies.
@@ -292,10 +274,12 @@ def try_parse_json(text: str) -> Tuple[Optional[Any], str]:
     if not text:
         return None, "Empty input"
     
-    original = text
-    
-    strategies = [
-        ("original", lambda x: x),
+    try:
+        return json.loads(text), ""
+    except json.JSONDecodeError as exc:
+        last_error = exc
+
+    strategies = (
         ("extract markdown", extract_json_from_markdown),
         ("extract array/object", extract_json_array_or_object),
         ("chinese quotes", fix_chinese_quotes),
@@ -303,52 +287,18 @@ def try_parse_json(text: str) -> Tuple[Optional[Any], str]:
         ("trailing commas", remove_trailing_commas),
         ("unquoted keys", fix_unquoted_keys),
         ("control chars", fix_control_chars),
-    ]
-    
-    applied_strategies = []
-    current = original
-    
-    for name, fix_func in strategies:
+    )
+    current = text
+    applied = []
+    for name, repair in strategies:
+        candidate = repair(current)
+        if candidate == current:
+            continue
+        current = candidate
+        applied.append(name)
         try:
-            result = json.loads(current)
-            if applied_strategies:
-                return result, f"Parsed successfully after applying: {', '.join(applied_strategies)}"
-            return result, ""
-        except json.JSONDecodeError as e:
-            logger.debug("修复策略解析失败: %s", e)
-        
-        fixed = fix_func(current)
-        if fixed != current:
-            applied_strategies.append(name)
-            current = fixed
-            
-            try:
-                result = json.loads(current)
-                return result, f"Parsed successfully after applying: {', '.join(applied_strategies)}"
-            except json.JSONDecodeError as e:
-                logger.debug("修复策略解析失败: %s", e)
-    
-    aggressive = original
-    aggressive = extract_json_from_markdown(aggressive)
-    aggressive = extract_json_array_or_object(aggressive)
-    aggressive = fix_chinese_quotes(aggressive)
-    aggressive = fix_single_quotes(aggressive)
-    aggressive = remove_trailing_commas(aggressive)
-    aggressive = fix_unquoted_keys(aggressive)
-    aggressive = fix_control_chars(aggressive)
-    
-    try:
-        result = json.loads(aggressive)
-        return result, "Parsed successfully with aggressive fixes"
-    except json.JSONDecodeError as e:
-        return None, f"JSON parse error: {e}\n\nOriginal content:\n{original[:500]}{'...' if len(original) > 500 else ''}"
-
-
-def try_parse_json_safe(text: str, default: Any = None) -> Any:
-    """
-    Try to parse JSON, return default on failure.
-    
-    This is a convenience wrapper around try_parse_json.
-    """
-    result, _ = try_parse_json(text)
-    return result if result is not None else default
+            return json.loads(current), f"Parsed successfully after applying: {', '.join(applied)}"
+        except json.JSONDecodeError as exc:
+            last_error = exc
+    excerpt = text[:500] + ("..." if len(text) > 500 else "")
+    return None, f"JSON parse error: {last_error}\n\nOriginal content:\n{excerpt}"

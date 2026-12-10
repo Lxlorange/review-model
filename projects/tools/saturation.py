@@ -24,22 +24,28 @@ if str(ROOT / "projects/tools") not in sys.path:
 
 
 from projects.reviewagent import review
-from union_saturation_lib import cluster_rounds, collect_round
+from union_saturation_lib import cluster_rounds, collect_round, snapshot_text
 
 
 def freeze_config(out_root, hashes, args, settings):
     files = [Path(__file__), Path(__file__).with_name("union_saturation_lib.py"),
+             Path(__file__).with_name("visual_check.py"), Path(__file__).with_name("render.py"),
              Path(review.__file__), *sorted(review.SRC.glob("core/*.py")),
              *sorted((review.SRC.parent / "skills").glob("*.md"))]
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.name.encode())
         digest.update(path.read_bytes())
+    endpoints = json.loads(review.PROFILES.read_text(encoding="utf-8"))
+    profile = endpoints["profiles"]["dsv4f"]
     config = {
         "inputs": hashes, "skills": list(review.ALL_SKILLS), "index_radius": 3000,
         "pipeline_sha256": digest.hexdigest(), "settings": settings,
-        "profile": json.loads(review.PROFILES.read_text(encoding="utf-8"))["profiles"]["dsv4f"],
-        "verify": not args.no_verify, "vision": args.vision,
+        "profile": profile,
+        "context_tokens": profile.get("context_tokens", endpoints["context_tokens"]),
+        "reserve_tokens": profile.get("reserve_tokens", endpoints["reserve_tokens"]),
+        "verify": not args.no_verify, "vision": True, "vision_policy": "model_requested",
+        "vision_model": os.environ.get("VL_MODEL_NAME", ""),
     }
     path = out_root / "baseline.json"
     if path.exists():
@@ -68,12 +74,17 @@ def complete_round(directory, inputs):
         snapshot = directory / "work" / key / f"{key}.md"
         if (item.get("input_sha256") != inputs[key] or not path.is_file() or not snapshot.is_file()
                 or not item.get("segments") or not item["add_stats"]["calls"]
+                or item.get("routing", {}).get("policy") != "full"
+                or item["routing"]["selected_pairs"] != len(review.ALL_SKILLS) * item["segments"]
                 or set(item.get("routed_skills", ())) != set(review.ALL_SKILLS)
-                or (record["vision"] and not item["vision"]["available"])
+                or item.get("status") == "failed" or item["vision"].get("errors", 0)
+                or (record["vision"] and not item["vision"]["available"]
+                    and item["vision"].get("status") != "not_requested")
                 or item["add_stats"]["errors"] or item["sub_stats"]["errors"]):
             return False
-        text = snapshot.read_text(encoding="utf-8")
-        if hashlib.sha256(text.encode()).hexdigest() != item["parsed_sha256"]:
+        try:
+            snapshot_text(snapshot, item["parsed_sha256"])
+        except ValueError:
             return False
         with path.open(encoding="utf-8") as handle:
             if sum(bool(line.strip()) for line in handle) != item["segments"]:
@@ -125,7 +136,6 @@ def main():
     parser.add_argument("--out", default="data/runs/saturation")
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--no-verify", action="store_true")
-    parser.add_argument("--vision", action="store_true")
     parser.add_argument("--pause", type=int, default=60, help="轮间隔秒数")
     args = parser.parse_args()
     if args.rounds < 1 or args.pause < 0:
@@ -155,8 +165,6 @@ def main():
     extra = ["--profile", "dsv4f"]
     if args.no_verify:
         extra.append("--no-verify")
-    if args.vision:
-        extra.append("--vision")
 
     print(f"输入 {inputs}", flush=True)
     print(f"轮数 {args.rounds}，每轮间隔 {args.pause}s，参数 {extra}", flush=True)

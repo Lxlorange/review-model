@@ -1,4 +1,4 @@
-"""固定编排的单文档审查：切分 → 规则检查 → 段落快审 → 合并 → 复核 → 报告。"""
+"""为评估运行器适配公共审查流程和结果格式。"""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core import lint, merge
-from core.ai_client import LightAIClient
-from core.segment_review import run as run_segments
-from core.segmenter import split_document, segments_to_json
+from core.document import plain_document
+from core.flow import review_document
+from core.report import confirmed, write_report
+from core.segmenter import segments_to_json
 from core.trace import Trace
 
 
@@ -29,46 +29,26 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
     return uploads, tasks, reports, traces
 
 
-def build_report(file_name: str, findings: list[dict[str, Any]], stats: dict[str, Any]) -> str:
-    lines = [
-        "# 标准审查报告",
-        "",
-        f"- **文档**：{file_name}",
-        "- **审查范围**：GB/T 1.1—2020 纯文本审查（01–14、16 号 Skill）",
-        f"- **分段数**：{stats.get('segments', 0)}；**模型调用**：{stats.get('calls', 0)} 次",
-        "",
-    ]
-    if not findings:
-        lines.extend(["## 审查结论", "", "未发现可在纯文本中核实的问题。", ""])
-        return "\n".join(lines)
-    lines.extend(["## 问题清单", ""])
-    for index, item in enumerate(findings, 1):
-        lines.append(f"### {index}. {str(item.get('problem') or '')[:60]}")
-        lines.append("")
-        if item.get("chapter"):
-            lines.append(f"- **位置**：{item['chapter']}")
-        if item.get("original_text"):
-            lines.append(f"- **问题原文**：{item['original_text']}")
-        if item.get("problem"):
-            lines.append(f"- **存在的问题**：{item['problem']}")
-        if item.get("suggestion"):
-            lines.append(f"- **修改建议**：{item['suggestion']}")
-        if item.get("rule_ref"):
-            lines.append(f"- **规则依据**：{item['rule_ref']}")
-        lines.append(f"- **置信度**：{item.get('review_confidence', 'unknown')}")
-        if item.get("review_note"):
-            lines.append(f"- **复核说明**：{item['review_note']}")
-        lines.append("")
-    return "\n".join(lines)
-
-
-def _check_offsets(findings: list[dict[str, Any]], content: str) -> None:
-    """逐字可回溯自检：偏移处必须与问题原文完全一致。"""
-    for finding in findings:
-        offset = finding.get("char_offset")
-        original = finding.get("original_text") or ""
-        start = offset if isinstance(offset, int) else content.find(original)
-        finding["grounded"] = bool(original) and content[start:start + len(original)] == original
+def _eval_findings(rows, content):
+    findings = []
+    for row in rows:
+        for item in row["prediction_json"]["findings"]:
+            start, end = item["char_offset"], item["char_end"]
+            quote = item["问题原文"]
+            verification = item.get("verification") or {}
+            findings.append({
+                "finding_id": f"f{len(findings) + 1}", "chapter": item["所处位置"],
+                "original_text": quote, "original_text_verbatim": quote,
+                "problem": item["存在的问题"], "suggestion": item["修改建议"],
+                "rule_ref": item["规则依据"], "skill_used": item["skill_used"],
+                "source": item["source"], "char_offset": start, "char_end": end,
+                "grounded": end is not None and bool(quote) and content[start:end] == quote,
+                "verify_status": item["verify_status"], "locate_status": item["locate_status"],
+                "review_confidence": "high" if confirmed(item) else "unknown",
+                "review_note": verification.get("note", ""),
+                "suggestion_minimal": verification.get("suggestion_minimal"),
+            })
+    return findings
 
 
 def review(job_id: str, file_name: str, file_content: str) -> dict[str, Any]:
@@ -76,67 +56,36 @@ def review(job_id: str, file_name: str, file_content: str) -> dict[str, Any]:
     started = time.perf_counter()
     uploads, tasks, reports, traces = _dirs()
     upload_path = uploads / f"{job_id}.txt"
-    upload_path.write_text(file_content, encoding="utf-8")
+    upload_path.write_bytes(file_content.encode("utf-8"))
     trace = Trace(traces / f"{job_id}.jsonl")
     trace.write("input", file_name=file_name, chars=len(file_content),
                 upload=str(upload_path))
 
-    model = os.environ.get("MODEL_NAME") or ""
-    segments = split_document(file_content)
-    trace.write("segments", count=len(segments),
-                items=[{"id": s.segment_id, "kind": s.kind, "heading": s.heading,
-                        "chars": len(s.text), "skills": s.skills} for s in segments])
-    print(f"[pipeline] {len(file_content)} 字 → {len(segments)} 段", flush=True)
-
-    deterministic = lint.run(segments)
-    trace.write("lint", findings=deterministic)
-    print(f"[pipeline] 规则检查 {len(deterministic)} 条", flush=True)
-
-    client = LightAIClient()
-    model_findings, segment_stats = run_segments(
-        segments, client, model,
-        max_workers=int(os.environ.get("SEGMENT_WORKERS", "8")),
-        trace=trace,
-    )
-    print(f"[pipeline] 段落审查 {len(model_findings)} 条，{segment_stats['calls']} 次调用", flush=True)
-
-    combined = merge.dedupe(deterministic + model_findings)
-    trace.write("merged", findings=combined)
-    verified, verify_stats = merge.verify(
-        combined, segments, client, model,
-        max_workers=int(os.environ.get("VERIFY_WORKERS", "8")),
-        trace=trace,
-    )
-    verified = merge.number(merge.dedupe(verified))
-    _check_offsets(verified, file_content)
-    print(f"[pipeline] 复核保留 {len(verified)}/{len(combined)} 条", flush=True)
-
+    doc = plain_document(file_content, str(upload_path))
+    rows, segments, records, summary = review_document(
+        doc, job_id, upload_path, traces / job_id, trace, job_id)
+    verified = _eval_findings(rows, file_content)
+    add, sub = summary["add_stats"], summary["sub_stats"]
     stats = {
-        "segments": len(segments),
-        "deterministic": len(deterministic),
-        "segment_findings": len(model_findings),
-        "combined": len(combined),
-        "kept": len(verified),
-        "calls": segment_stats["calls"] + verify_stats["calls"],
-        "segment_calls": segment_stats["calls"],
-        "verify_calls": verify_stats["calls"],
-        "prompt_tokens": segment_stats["prompt_tokens"] + verify_stats["prompt_tokens"],
-        "completion_tokens": segment_stats["completion_tokens"] + verify_stats["completion_tokens"],
-        "parse_errors": segment_stats["errors"] + verify_stats["errors"],
+        **summary, "deterministic": 0, "segment_findings": summary["findings_before_verify"],
+        "combined": summary["findings_before_verify"], "kept": len(verified),
+        "calls": add["calls"] + sub["verify_calls"], "segment_calls": add["calls"],
+        "verify_calls": sub["verify_calls"],
+        "prompt_tokens": add["prompt_tokens"] + sub["verify_prompt_tokens"],
+        "completion_tokens": add["completion_tokens"] + sub["verify_completion_tokens"],
+        "parse_errors": add["errors"] + sub["errors"] + summary["vision"]["errors"],
         "latency_s": round(time.perf_counter() - started, 3),
     }
-
-    report_text = build_report(file_name, verified, stats)
     safe_name = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in file_name)[:80]
     report_path = reports / f"{safe_name}_{job_id}.md"
-    report_path.write_text(report_text, encoding="utf-8")
+    write_report(report_path, Path(file_name), rows, doc.notes, records, False)
     trace.write("report", path=str(report_path), stats=stats)
 
     payload = {
         "job_id": job_id,
         "file_name": file_name,
-        "status": "completed",
-        "error": "",
+        "status": summary.get("status", "completed"),
+        "error": summary.get("error", ""),
         "findings": verified,
         "stats": stats,
         "segments": segments_to_json(segments),

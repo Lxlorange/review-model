@@ -72,16 +72,6 @@ def parse_checklist(name: str) -> list[dict]:
     return items
 
 
-def parse_all_checklists() -> dict[str, list[dict]]:
-    """Parse checklists for all skills."""
-    result = {}
-    for name in list_skills():
-        items = parse_checklist(name)
-        if items:
-            result[name] = items
-    return result
-
-
 def get_review_template(name: str) -> str | None:
     """Extract review template from a skill's <!-- review_template ... --> section.
 

@@ -12,7 +12,7 @@ Following harness philosophy:
 import re
 import json
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from dataclasses import dataclass, asdict
 
 
@@ -249,12 +249,10 @@ def chunk_by_word_count(content: str, words_per_chunk: int = 5000) -> List[Docum
         List of DocumentChunk
     """
     words = re.findall(r'\S+', content)
-    lines = content.split('\n')
     
     chunks = []
     current_words = []
     current_line = 1
-    word_count = 0
     
     for i, word in enumerate(words):
         current_words.append(word)

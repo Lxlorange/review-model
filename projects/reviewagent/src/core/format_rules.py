@@ -11,7 +11,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from core.document import StructuredDocument, ROSTER_LINE
+from core.document import StructuredDocument
 
 
 @dataclass
@@ -37,47 +37,22 @@ def _mk(rule, skill, start, end, text, problem, suggestion):
     return Finding(rule, skill, start, end, text, problem, suggestion)
 
 
-# 人名片段：允许「张  鹏」这类对齐空格
-_NAME = r"[一-鿿]{1,3}(?:[ 　]{1,3}[一-鿿]{1,3})?"
-ROSTER = re.compile(
-    rf"^(\d+(?:\.\d+)*|附录\s*[A-Z])\s+\S[^:：\n]{{0,40}}[:：]\s*"
-    rf"{_NAME}(?:[\s、]+{_NAME})*[\s、]*$")
-# 起草人名单：「姓名，单位」
-NAME_AFFIL = re.compile(rf"^{_NAME}[，,][^，,]{{2,60}}$")
-PERSONNEL = re.compile(
-    rf"^(组\s*长|副\s*组\s*长|成\s*员|主\s*编|主\s*审|审\s*查|起\s*草\s*人|编\s*制\s*人|主要起草人)"
-    rf"|^[一-鿿]{{1,12}}[:：][\s\S]*$")
-# 姓名用两字间隔对齐（如「张  鹏」），规范性写法，不做空格检查
-ALIGNED_NAME = re.compile(r"^[一-鿿]{1,3}( {1,3}[一-鿿]{1,3})+$")
-
-
-def _skip_block(block) -> bool:
-    """前置要素、署名、名单等非正文块。"""
-    text = block.text.strip()
-    if not text:
-        return True
-    if (PERSONNEL.match(text) or ALIGNED_NAME.match(text)
-            or ROSTER_LINE.match(text) or NAME_AFFIL.match(text)):
-        return True
-    return False
-
-
 def check_punctuation_width(doc: StructuredDocument) -> list[Finding]:
-    """中文正文里的半角标点。跳过表格、公式、英文段落、署名行。"""
+    """列出文字中可定位的半角标点。"""
     out = []
     pattern = re.compile(r"([一-鿿])[,;:!?]([一-鿿\"'“”‘’])")
     for block in doc.blocks:
-        if block.kind in ("table", "formula", "image") or _skip_block(block):
+        if block.kind in ("table", "formula", "image", "toc"):
             continue
         if not re.search(r"[一-鿿]", block.text):
             continue
         for match in pattern.finditer(block.text):
             offset = block.char_start + match.start() + 1
             char = block.text[match.start() + 1]
-            full = {"，": ",", "；": ";", "：": ":", "！": "!", "？": "?"}
+            full = {",": "，", ";": "；", ":": "：", "!": "！", "?": "？"}
             out.append(_mk(
                 "16_language_expression#1", "16_language_expression",
-                offset, offset + 1, block.text[match.start():match.end()],
+                offset, offset + 1, char,
                 f"中文正文中使用了半角标点「{char}」，应使用全角。",
                 f"将「{char}」改为「{full.get(char, char)}」。"))
     return out
@@ -94,34 +69,26 @@ def check_fullwidth_paren(doc: StructuredDocument) -> list[Finding]:
             offset = block.char_start + match.start() + 1
             out.append(_mk(
                 "16_language_expression#1", "16_language_expression",
-                offset, offset + 1, match.group(0),
+                offset, offset + 1, "(",
                 "中文正文中使用了半角圆括号，应使用全角括号。",
                 "将「(…」改为「（…）」"))
     return out
 
 
 def check_double_space(doc: StructuredDocument) -> list[Finding]:
-    """汉字之间的连续空格。表格、公式、标题跳过；名单区整段跳过。"""
+    """给出连续空格的位置，是否用于版面对齐需要结合原件判断。"""
     out = []
     pattern = re.compile(r"([一-鿿])( {2,})([一-鿿])")
-    spaced_title = re.compile(r"^(目\s*次|术\s*语|前\s*言|引\s*言|范\s*围)$")
-    roster_names = re.compile(r"^(组\s*[长员]|副\s*组\s*长|成\s*员|主\s*编|主\s*审|审\s*查)")
     for block in doc.blocks:
-        if block.kind in ("table", "formula", "image", "heading") or _skip_block(block):
-            continue
-        text = block.text.strip()
-        if spaced_title.match(text) or roster_names.match(text):
-            continue
-        # 整块就是「姓名 姓名」形式的名单行
-        if ALIGNED_NAME.match(text) or re.fullmatch(r"([一-鿿]{1,3}\s+){1,}[一-鿿]{1,3}[，,].*", text):
+        if block.kind in ("table", "formula", "image", "heading", "toc"):
             continue
         for match in pattern.finditer(block.text):
             offset = block.char_start + match.start() + 1
             out.append(_mk(
                 "16_language_expression#1", "16_language_expression",
-                offset, offset + len(match.group(2)), match.group(0),
+                offset, offset + len(match.group(2)), match.group(2),
                 "汉字之间存在连续空格。",
-                "删除多余空格。"))
+                "核对原件的对齐用途后决定是否修改。"))
     return out
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_AGENT = PROJECT_ROOT.parent / "reviewagent"
 
-SKILL_RE = re.compile(r"(?:0[1-9]|1[0-4])_[a-z0-9_]+")
+SKILL_RE = re.compile(r"(?:0[1-9]|1[0-4]|16)_[a-z0-9_]+")
 RUNNERS = ("pipeline", "agent_loop")
 
 
@@ -113,8 +113,9 @@ def _run_pipeline(agent, spec):
         "status": payload.get("status") or "completed",
         "error": payload.get("error") or "",
         "findings": findings,
-        "tools": ["segment_review", "lint"],
-        "skills_requested": sorted({item.get("skill_used") for item in findings if item.get("skill_used")}),
+        "tools": [name for name, calls in (("add_layer", stats.get("segment_calls")),
+                                           ("subtract_layer", stats.get("verify_calls"))) if calls],
+        "skills_requested": stats.get("routed_skills", []),
         "thinking_leaked": False,
         "usage": {"prompt_tokens": int(stats.get("prompt_tokens") or 0),
                   "completion_tokens": int(stats.get("completion_tokens") or 0)},

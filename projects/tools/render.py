@@ -87,25 +87,27 @@ def docx_to_pdf(docx_path: Path, out_dir: Path) -> Path:
     return target
 
 
-def pdf_to_images(pdf_path: Path, out_dir: Path, dpi: int = 150) -> list[Path]:
+def pdf_to_images(pdf_path: Path, out_dir: Path, dpi: int = 150, *, page_number: int | None = None) -> list[Path]:
     try:
         import pymupdf
     except ImportError:
         import fitz as pymupdf
     out_dir.mkdir(parents=True, exist_ok=True)
     images = []
-    document = pymupdf.open(str(pdf_path))
     scale = dpi / 72.0
-    for number, page in enumerate(document, 1):
-        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
-        target = out_dir / f"page_{number:03d}.png"
-        pixmap.save(str(target))
-        images.append(target)
-    document.close()
+    with pymupdf.open(str(pdf_path)) as document:
+        if page_number is not None and not 1 <= page_number <= len(document):
+            raise ValueError(f"核验页 {page_number} 超出 PDF 范围")
+        numbers = (page_number,) if page_number is not None else range(1, len(document) + 1)
+        for number in numbers:
+            pixmap = document[number - 1].get_pixmap(matrix=pymupdf.Matrix(scale, scale))
+            target = out_dir / f"page_{number:03d}.png"
+            pixmap.save(str(target))
+            images.append(target)
     return images
 
 
-def locate(pdf_path: Path, quote: str, dpi: int = 150) -> list[dict]:
+def locate(pdf_path: Path, quote: str, dpi: int = 150, *, all_pages: bool = False) -> list[dict]:
     """在 PDF 里找原文，返回所在页与像素 bbox。"""
     if not quote.strip():
         return []
@@ -117,13 +119,13 @@ def locate(pdf_path: Path, quote: str, dpi: int = 150) -> list[dict]:
     hits = []
     document = pymupdf.open(str(pdf_path))
     for number, page in enumerate(document, 1):
-        for rect in page.search_for(quote[:60]):
+        for rect in page.search_for(quote if all_pages else quote[:60]):
             hits.append({
                 "page": number,
                 "bbox": [round(rect.x0 * scale), round(rect.y0 * scale),
                          round(rect.x1 * scale), round(rect.y1 * scale)],
             })
-        if hits:
+        if hits and not all_pages:
             break
     document.close()
     return hits

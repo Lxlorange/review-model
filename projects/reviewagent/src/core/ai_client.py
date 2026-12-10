@@ -16,7 +16,7 @@ import logging
 import os
 import json
 import re
-from typing import Optional, List, Dict, Any, Iterator
+from typing import Optional, List, Dict, Any
 
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ except ImportError:
 
 try:
     from dotenv import load_dotenv
-    load_dotenv(override=True)
+    load_dotenv(override=False)
 except ImportError:
     logger.debug("python-dotenv 未安装，跳过 .env 配置加载")
 
@@ -225,13 +225,25 @@ class ChatCompletions:
             except json.JSONDecodeError:
                 pass
 
+        raw_extra = os.environ.get("MODEL_EXTRA_BODY")
+        if raw_extra:
+            extra = json.loads(raw_extra)
+            if not isinstance(extra, dict):
+                raise ValueError("MODEL_EXTRA_BODY 必须是 JSON 对象")
+            for name, value in extra.items():
+                if name not in ("model", "messages", "tools", "max_tokens"):
+                    payload[name] = value
+        extra_headers = json.loads(os.environ.get("MODEL_EXTRA_HEADERS") or "{}")
+        if not isinstance(extra_headers, dict):
+            raise ValueError("MODEL_EXTRA_HEADERS 必须是 JSON 对象")
+
         keys_attempted = []
         max_retries_per_key = 1
         retry_delay = 2
         
         while True:
             current_key = self._client.get_current_key()
-            key_masked = current_key[:8] + "..." if len(current_key) > 8 else current_key
+            key_masked = self._client.get_current_key_masked()
             
             if key_masked not in keys_attempted:
                 keys_attempted.append(key_masked)
@@ -239,6 +251,7 @@ class ChatCompletions:
             headers = {
                 "Authorization": f"Bearer {current_key}",
                 "Content-Type": "application/json",
+                **extra_headers,
             }
             
             for retry_count in range(max_retries_per_key + 1):
@@ -312,7 +325,7 @@ class ChatCompletions:
                         
                         import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-                        key_short = current_key[:10] if len(current_key) > 10 else current_key
+                        key_short = key_masked
                         
                         print(f"\033[33m[{timestamp}] [API Key] {reason} ({response.status_code}), Key: {key_short}..., switching to next key...\033[0m")
                         
@@ -335,7 +348,7 @@ class ChatCompletions:
                         
                         import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-                        key_short = current_key[:10] if len(current_key) > 10 else current_key
+                        key_short = key_masked
                         
                         if retry_count < max_retries_per_key:
                             print(f"\033[33m[{timestamp}] [API Error] {reason} ({response.status_code}), Key: {key_short}..., retry {retry_count + 1}/{max_retries_per_key}...\033[0m")
@@ -356,13 +369,13 @@ class ChatCompletions:
                     else:
                         import time
                         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-                        key_short = current_key[:10] if len(current_key) > 10 else current_key
+                        key_short = key_masked
                         raise Exception(f"[{timestamp}] API Error: {response.status_code} - {response.text}, Key: {key_short}...")
                         
                 except httpx.TimeoutException:
                     import time
                     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-                    key_short = current_key[:10] if len(current_key) > 10 else current_key
+                    key_short = key_masked
                     
                     if retry_count < max_retries_per_key:
                         print(f"\033[33m[{timestamp}] [API Timeout] Request timed out after {time.time() - _req_start:.0f}s, Key: {key_short}..., retry {retry_count + 1}/{max_retries_per_key}...\033[0m")
@@ -396,14 +409,14 @@ class LightAIClient:
         else:
             self._api_keys = get_api_keys()
         
+        if not self._api_keys:
+            raise ValueError("api_keys is required")
         self._current_index = start_index % len(self._api_keys)
         self._switch_count = 0
         self._last_error = None
         
         if not self.base_url:
             raise ValueError("base_url is required (or set API_BASE_URL env)")
-        if not self._api_keys:
-            raise ValueError("api_keys is required")
         
         self.chat = ChatCompletions(self)
         self.chat.completions = self.chat
@@ -414,10 +427,7 @@ class LightAIClient:
     
     def get_current_key_masked(self) -> str:
         """获取脱敏后的当前 API key"""
-        key = self.get_current_key()
-        if len(key) > 12:
-            return key[:8] + "..." + key[-4:]
-        return "***"
+        return f"key-{self._current_index + 1}"
     
     def next_key(self) -> bool:
         """
@@ -432,7 +442,7 @@ class LightAIClient:
             self._switch_count += 1
             import time
             timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-            key_short = self.get_current_key()[:10] if len(self.get_current_key()) > 10 else self.get_current_key()
+            key_short = self.get_current_key_masked()
             print(f"\033[33m[{timestamp}] [API Key] Switched to key {self._current_index + 1}/{len(self._api_keys)}, Key: {key_short}...\033[0m")
             return True
         return False
@@ -500,7 +510,7 @@ class LightAIClient:
                 {
                     "index": i,
                     "is_current": i == self._current_index,
-                    "key_masked": (self._api_keys[i][:8] + "..." + self._api_keys[i][-4:]) if len(self._api_keys[i]) > 12 else "***",
+                    "key_masked": f"key-{i + 1}",
                 }
                 for i in range(len(self._api_keys))
             ],

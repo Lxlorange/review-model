@@ -10,12 +10,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from core.database import (
+from legacy.trajectory import TrajectoryRecorder
+
+from legacy.database import (
     external_task_heartbeat_db,
     external_task_load_db,
     external_task_save_db,
 )
-from core.tools import _load_findings_from_path
+from legacy.tools import _load_findings_from_path
 from infrastructure.otel_tracer import (
     Tracer,
     assistant_output_to_otlp_json,
@@ -512,7 +514,7 @@ def _review_findings(findings: list, doc_content: str, job_id: str, key_index: i
         return []
     findings = [f for f in findings if not _is_not_a_problem(f)]
     findings = _semantic_merge_findings(findings, key_index=key_index, seed=seed)
-    from core.reviewer import review_finding_single
+    from legacy.reviewer import review_finding_single
     with ThreadPoolExecutor(max_workers=min(len(findings), 10)) as executor:
         futures = [executor.submit(review_finding_single, finding, doc_content, key_index, seed)
                    for finding in findings]
@@ -534,8 +536,7 @@ def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1
     Returns:
         (findings列表, 运行后的messages)
     """
-    from core.agent import agent_loop
-    from core.trajectory import TrajectoryRecorder
+    from legacy.agent import agent_loop
     if _otel_tracer:
         set_tracer(_otel_tracer)
     seed = 42
@@ -552,7 +553,7 @@ def _run_single_agent(messages: list, file_content: str, num_runs_total: int = 1
 def run_external_review_sync(job_id: str, file_name: str, file_content: str, num_runs: int = None):
     if num_runs is None:
         num_runs = 1
-    from core.agent import agent_loop, SYSTEM_PROMPT
+    from legacy.agent import agent_loop, SYSTEM_PROMPT
 
     # OTel: 初始化 tracer，整个任务共享一个 traceId
     otel_tracer = init_tracer(service_name="standard-review-agent")
@@ -600,7 +601,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
         if num_runs > 1:
             import copy
             import concurrent.futures
-            from core.trajectory import TrajectoryRecorder
 
             messages_list = [copy.deepcopy(messages_template) for _ in range(num_runs)]
             # 保存每轮的 trajectory recorder，并行写入可能冲突，后续合并
@@ -630,7 +630,8 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
                         run_findings = future.result()
                         all_runs_findings.append(run_findings)
                         run_messages[i] = messages_list[i]
-                    except Exception as e:
+                    except Exception:
+                        logger.exception("审查分支 %s 执行失败", i)
                         all_runs_findings.append([])
                         run_messages[i] = messages_list[i]
 
@@ -659,7 +660,6 @@ def run_external_review_sync(job_id: str, file_name: str, file_content: str, num
                 except Exception as e:
                     logger.warning("保存第 %d 轮轨迹失败: %s", i, e)
         else:
-            from core.trajectory import TrajectoryRecorder
             key_index = _assign_key_index()
             traj = TrajectoryRecorder(session_id=job_id, model=os.environ.get("MODEL_NAME"), auto_save=True)
             agent_loop(messages_template, verbose=False, heartbeat_callback=_heartbeat, key_index=key_index, seed=42, trajectory=traj, _otel_tracer=otel_tracer)

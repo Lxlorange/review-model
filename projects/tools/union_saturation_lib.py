@@ -8,18 +8,33 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import defaultdict
 
 
+def snapshot_text(path, digest):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() == digest:
+        return raw.decode("utf-8")
+    # 旧版 Windows 文本写入会将解析正文中的 LF 转成 CRLF。
+    normalized = raw.replace(b"\r\n", b"\n")
+    if digest and hashlib.sha256(normalized).hexdigest() != digest:
+        raise ValueError(f"{path} 的正文与运行记录的摘要不符")
+    return normalized.decode("utf-8")
+
+
 def collect_round(directory, documents):
     """每个偏移均使用该轮归档的解析正文，跨轮比较同一份文本。"""
     run = {}
+    records = sorted(directory.glob("run_*.json"))
+    items = json.loads(records[-1].read_text(encoding="utf-8"))["items"] if records else []
+    digests = {item["doc_id"]: item.get("parsed_sha256") for item in items}
     for path in sorted((directory / "outputs").glob("*.jsonl")):
         doc_id = path.stem
         snapshot = directory / "work" / doc_id / f"{doc_id}.md"
-        text = snapshot.read_text(encoding="utf-8")
+        text = snapshot_text(snapshot, digests.get(doc_id))
         if doc_id in documents and text != documents[doc_id]:
             raise ValueError(f"{directory}: {doc_id} 的解析文本与前轮不同")
         documents[doc_id] = text
@@ -62,7 +77,6 @@ def same_place(a, b):
     if a[1] <= b[0] or b[1] <= a[0]:
         return False
     small = min(a[1] - a[0], b[1] - b[0])
-    big = max(a[1] - a[0], b[1] - b[0])
     overlap = min(a[1], b[1]) - max(a[0], b[0])
     if small <= 0:
         return False

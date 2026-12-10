@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 from core.json_parser import try_parse_json
 from legacy.database import (
     task_create_db, task_update_db, task_list_db,
-    session_create_db, session_update_db, session_get_db, session_list_db,
+    session_create_db, session_update_db, session_get_db,
 )
 from legacy.document_chunk import (
     get_document_info,
@@ -46,21 +46,18 @@ from legacy.document_chunk import (
     chunks_to_json,
 )
 from core.ai_client import (
+    HTTPX_AVAILABLE,
     api_key_status,
     api_key_switch,
 )
 from core import skill_store
 from legacy.reviewer import review_finding_single
 
-try:
-    import httpx
-    HTTPX_AVAILABLE = True
-except ImportError:
-    HTTPX_AVAILABLE = False
+
 
 try:
     from dotenv import load_dotenv
-    load_dotenv(override=True)
+    load_dotenv(override=False)
 except ImportError:
     logger.debug("python-dotenv 未安装，跳过 .env 配置加载")
 
@@ -282,7 +279,7 @@ def call_agent(
     messages.append({"role": "user", "content": _enhance_task(task, skills)})
 
     # ── Subagent trajectory capture ──
-    from core.trajectory import get_thread_trajectory, TrajectoryRecorder, set_thread_sub_path
+    from legacy.trajectory import get_thread_trajectory, TrajectoryRecorder, set_thread_sub_path
     parent_traj = get_thread_trajectory()
     child_traj = None
     if parent_traj:
@@ -536,7 +533,7 @@ def _record_sub_usage(usage: dict):
     if not usage or usage.get("total_tokens", 0) == 0:
         return
     try:
-        from core.trajectory import get_thread_trajectory
+        from legacy.trajectory import get_thread_trajectory
         traj = get_thread_trajectory()
         if traj:
             traj.record_sub_usage(usage)
@@ -606,7 +603,6 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     完整 findings 已保存到 findings_path，需要使用 read_file(findings_path) 读取。
     """
     import json
-    import sys
     
     if not subagents:
         return "Error: subagents list is empty"
@@ -652,11 +648,10 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     
     # Capture thread-local state for worker threads
     _parent_key_index = _get_key_index()
-    _parent_seed = _get_seed()
     _parent_trajectory = None
     _parent_otel_tracer = get_tracer()
     try:
-        from core.trajectory import get_thread_trajectory
+        from legacy.trajectory import get_thread_trajectory
         _parent_trajectory = get_thread_trajectory()
     except ImportError:
         logger.debug("get_thread_trajectory 不可用")
@@ -669,13 +664,13 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
             worker_seed = int(_hl.md5(seed_source.encode()).hexdigest(), 16) % (2**31)
             _set_seed(worker_seed)
             if _parent_trajectory:
-                from core.trajectory import set_thread_trajectory
+                from legacy.trajectory import set_thread_trajectory
                 set_thread_trajectory(_parent_trajectory)
             _ensemble_on = use_ensemble and os.environ.get("SUBAGENT_ENSEMBLE", "0") == "1"
             result = call_agent(task, skills, model=model, runs=(2 if _ensemble_on else 1), _otel_tracer=_parent_otel_tracer)
             results[idx] = result
             # 收集子 agent trajectory 路径
-            from core.trajectory import get_thread_sub_path
+            from legacy.trajectory import get_thread_sub_path
             sub_path = get_thread_sub_path()
             if sub_path:
                 _subagent_traj_paths.append(sub_path)
@@ -818,7 +813,7 @@ def run_subagents_parallel(subagents: list, doc_content: str = None, doc_path: s
     }
     
     # 将子 agent 路径存入 thread-local，供 agent_loop 读取
-    from core.trajectory import set_thread_sub_agent_paths
+    from legacy.trajectory import set_thread_sub_agent_paths
     set_thread_sub_agent_paths(_subagent_traj_paths)
 
     _SUBAGENT_RUN_CACHE[_sig] = _summary
@@ -868,10 +863,10 @@ def task_list(status: str = None) -> str:
     if not tasks:
         return "No tasks found"
     
-    lines = [f"{'ID':<10} {'Status':<14} {'Title'}"]
+    lines = ["{'ID':<10} {'Status':<14} {'Title'}"]
     lines.append("-" * 60)
     for t in tasks:
-        lines.append(f"{t['id']:<10} {t['status']:<14} {t['title'][:40]}")
+        lines.append("{t['id']:<10} {t['status']:<14} {t['title'][:40]}")
     return "\n".join(lines)
 
 
@@ -1680,10 +1675,7 @@ def extract_findings_from_report(report_content: str = "", report_path: str = ""
         )
         _record_sub_usage(getattr(response, "usage", None) or {})
         content = response.choices[0].message.content
-        if json_match:
-            parsed = _safe_parse_json(json_match.group(), default=[])
-        else:
-            parsed = _safe_parse_json(content, default=[])
+        parsed = _safe_parse_json(content, default=[])
 
         if isinstance(parsed, list):
             return json.dumps(parsed, ensure_ascii=False, indent=2)
@@ -1967,7 +1959,7 @@ def supplement_review(
     checklist = skill_store.parse_checklist(skill_name)
     target_items = [item for item in checklist if item["id"] in checklist_item_ids]
     if not target_items:
-        return json.dumps({"error": f"No matching checklist items found", "available": checklist})
+        return json.dumps({"error": "No matching checklist items found", "available": checklist})
 
     items_text = "\n".join(
         f"{item['id']}. {item['title']}" for item in target_items
@@ -2023,7 +2015,7 @@ def _review_one_finding(finding: dict, doc_content: str, key_index: int = 0, see
     finding["needs_vl"] = result.get("needs_vl", False)
     usage = result.get("_usage")
     if usage:
-        from core.trajectory import get_thread_trajectory
+        from legacy.trajectory import get_thread_trajectory
         traj = get_thread_trajectory()
         if traj:
             traj.record_sub_usage(usage)

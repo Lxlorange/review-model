@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 try:
     from dotenv import load_dotenv
-    load_dotenv(override=True)
+    load_dotenv(override=False)
 except ImportError:
     pass
 
@@ -414,7 +414,6 @@ def init_db_from_env():
 def migrate_from_json_files():
     """快速从原有 JSON 文件导入数据到 SQLite（一次性迁移用）"""
     init_db()
-    conn = get_conn()
 
     project_root = _project_root
     sessions_dir = project_root / "sessions"

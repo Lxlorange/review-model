@@ -20,6 +20,7 @@
     },
     "lora": {
       "model_id": "qwen3.8-27b-lora",
+      "context_tokens": 32768,
       "base_url": null,
       "model": null,
       "api_key_env": "REVIEW_LLM_API_KEY",

@@ -16,7 +16,6 @@ import logging
 import os
 import sys
 import json
-import re
 import threading
 import time as _time
 from pathlib import Path
@@ -34,14 +33,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from legacy.tools import (
     ALL_TOOLS,
     TOOL_HANDLERS,
-    BASE_TOOLS,
-    load_skill,
 )
 from legacy.database import external_task_save_db
 from legacy.trajectory import TrajectoryRecorder, set_thread_trajectory, set_thread_sub_path, get_thread_sub_path, get_thread_sub_agent_paths
-from infrastructure.otel_tracer import Tracer, get_tracer
+from infrastructure.otel_tracer import Tracer
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 MODEL = os.environ.get("MODEL_NAME")
 
@@ -70,7 +67,6 @@ HEARTBEAT_API_INTERVAL = 15    # API 调用期间后台心跳间隔（15 秒）�
 def _prune_findings_from_messages(messages: list):
     """裁剪 read_file(findings_path) 的完整内容，保留消息结构但清除高 token 负载。
     在 cross_validate 完成后调用，后续轮次不再重复发送 findings JSON。"""
-    import re as _re
     for msg in messages:
         if msg.get("role") != "tool":
             continue
@@ -126,7 +122,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
     - trajectory: 可选，标准化轨迹记录器，传入后自动记录每一步的 thought/action/observation
     - _otel_tracer: 可选，OTLP Tracer 实例，传入后自动生成 gen_ai.* span 属性
     """
-    from core.tools import _set_seed as _tools_set_seed, _set_key_index as _tools_set_key_index, _set_supplement_count as _tools_set_supplement_count
+    from legacy.tools import _set_seed as _tools_set_seed, _set_key_index as _tools_set_key_index, _set_supplement_count as _tools_set_supplement_count
     _tools_set_seed(seed)
     _tools_set_key_index(key_index)
     _tools_set_supplement_count(0)
@@ -189,7 +185,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
                         if _m.get("role") == "assistant" and _m.get("tool_calls"):
                             for _tc in _m["tool_calls"]:
                                 _fn = _tc.get("function", {})
-                                _tc_summary.append({"tool": _fn.get("name", ""), "args_preview": (fn_args := _fn.get("arguments", ""))[:500]})
+                                _tc_summary.append({"tool": _fn.get("name", ""), "args_preview": _fn.get("arguments", "")[:500]})
                     _chat_span = _otel_tracer.start_span(
                         f"chat {MODEL}",
                         attributes={
@@ -374,7 +370,7 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
             
             if api_failure_count > MAX_API_FAILURES:
                 if verbose:
-                    print(f"\033[31m[CRITICAL] Max API failures reached. Interrupting.\033[0m")
+                    print("\033[31m[CRITICAL] Max API failures reached. Interrupting.\033[0m")
                 raise
             
             error_msg_parts = [
@@ -405,8 +401,8 @@ def agent_loop(messages: list, tools: list = None, verbose: bool = True, heartbe
             _client.reset()
             
             if verbose:
-                print(f"\033[33m[Harness] Error added to messages. AI will see it on next call.\033[0m")
-                print(f"\033[33m[Harness] Client reset. Retrying...\033[0m")
+                print("\033[33m[Harness] Error added to messages. AI will see it on next call.\033[0m")
+                print("\033[33m[Harness] Client reset. Retrying...\033[0m")
             
             continue
 
@@ -421,7 +417,6 @@ def _save_emergency_results(messages: list, error: Exception) -> Optional[str]:
     """
     import json
     from datetime import datetime
-    from pathlib import Path
     
     session_id = None
     document_name = None
@@ -432,7 +427,6 @@ def _save_emergency_results(messages: list, error: Exception) -> Optional[str]:
         content = msg.get("content", "")
         
         if role == "tool":
-            tool_call_id = msg.get("tool_call_id", "")
             
             if content:
                 try:
@@ -474,7 +468,7 @@ def _save_emergency_results(messages: list, error: Exception) -> Optional[str]:
     if not document_name:
         document_name = "unknown_document"
     
-    from core.tools import reports_dir as _reports_dir
+    from legacy.tools import reports_dir as _reports_dir
     reports_dir = _reports_dir()
     reports_dir.mkdir(parents=True, exist_ok=True)
     
@@ -557,52 +551,6 @@ document: {document_name}
             print(f"\033[31m[Emergency Save] Failed to save report: {e}\033[0m")
         return None
         
-        for tc in msg.tool_calls:
-            name = tc.function.name
-            original_args = tc.function.arguments
-            args, parse_error = try_parse_json(original_args)
-            
-            if args is None:
-                error_output = (
-                    "\n[JSON Parse Error] Your tool call arguments could not be parsed.\n\n"
-                    f"Tool: {name}\n"
-                    "Original arguments you wrote:\n"
-                    f"{original_args}\n\n"
-                    f"Error details: {parse_error}\n\n"
-                    "Please fix the JSON format and try again.\n"
-                    "Common issues to check:\n"
-                    "- Use standard double quotes (\") , not Chinese quotes or single quotes (')\n"
-                    "- Remove trailing commas\n"
-                    "- Make sure all keys are quoted\n"
-                    "- Check for unescaped special characters\n"
-                )
-                if verbose:
-                    print(f"\033[31m[JSON Parse Error] {parse_error}\033[0m")
-                
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": error_output,
-                })
-                continue
-            
-            if verbose:
-                print(f"\033[33m$ {name}({json.dumps(args, ensure_ascii=False)})\033[0m")
-            
-            try:
-                output = TOOL_HANDLERS[name](**args)
-            except Exception as e:
-                output = f"Error: {e}"
-            
-            if verbose:
-                print(output[:500] if len(output) > 500 else output)
-            
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tc.id,
-                "content": output,
-            })
-
 
 def main():
     """
@@ -615,7 +563,7 @@ def main():
     
     重要：每次用户输入都是独立会话，避免状态污染
     """
-    print(f"\033[36m=== Standard Review Agent (Harness Architecture) ===\033[0m")
+    print("\033[36m=== Standard Review Agent (Harness Architecture) ===\033[0m")
     print(f"Model: {MODEL}")
     print(f"Skills: {len(list(SKILL_DIR.glob('*.md')))} available")
     print()
@@ -642,7 +590,7 @@ def main():
         if saved:
             print(f"\033[35m[Trajectory] Saved: {saved}\033[0m")
         else:
-            print(f"\033[35m[Trajectory] Not saved (no session_id yet)\033[0m")
+            print("\033[35m[Trajectory] Not saved (no session_id yet)\033[0m")
 
         last = history[-1]
         if last.get("content"):

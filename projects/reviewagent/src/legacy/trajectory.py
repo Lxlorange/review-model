@@ -39,7 +39,6 @@ import json
 import os
 import re
 import threading
-import time as _time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
