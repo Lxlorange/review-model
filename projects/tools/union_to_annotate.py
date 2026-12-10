@@ -37,7 +37,11 @@ def main():
     print(f"并集 {len(rows)} 条")
 
     # 找每篇文档的解析文本：从任意一轮的 work 目录取
+    # union.jsonl 可能在 recalc/ 之类子目录里，向上一级找 round_XX
     rounds = sorted(p for p in run_dir.glob("round_*") if (p / "work").is_dir())
+    if not rounds and (run_dir.parent / "round_01").is_dir():
+        run_dir = run_dir.parent
+        rounds = sorted(p for p in run_dir.glob("round_*") if (p / "work").is_dir())
     if not rounds:
         raise SystemExit("找不到 round_XX/work，无法定位原文")
 

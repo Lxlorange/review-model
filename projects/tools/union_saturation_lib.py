@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 
 
@@ -55,14 +56,59 @@ def evidence_span(text, finding):
 
 
 def same_place(a, b):
-    gap = abs(a[0] - b[0])
+    """同一处证据：区间相交且不是「一个包含另一个的长短引文」这种错配。"""
+    if a is None or b is None:
+        return False
     if a[1] <= b[0] or b[1] <= a[0]:
         return False
-    if gap <= 5:
-        return True
-    smaller = min(a[1] - a[0], b[1] - b[0])
+    small = min(a[1] - a[0], b[1] - b[0])
+    big = max(a[1] - a[0], b[1] - b[0])
     overlap = min(a[1], b[1]) - max(a[0], b[0])
-    return overlap >= smaller * 0.8 and gap <= smaller * 0.5
+    if small <= 0:
+        return False
+    # 区间大部分重叠，或短引文几乎完全落在长引文里
+    return overlap >= small * 0.7
+
+
+def same_issue(a_skill, a_span, a_sample, b_skill, b_span, b_sample,
+               documents: dict, doc_id: str):
+    """同一条缺陷的多个实例：同一 Skill、问题描述高度相似、位置在同章范围内。
+
+    用于把「表 1 脚注缺编号、表 2 脚注缺编号」这类同构问题合并成一条，
+    但不会把「同一表里两个逗号写错」这种位置不同的独立缺陷合并。
+    """
+    if a_skill != b_skill:
+        return False
+    if same_place(a_span, b_span):
+        return True
+    pa = strip_problem(a_sample.get("存在的问题") or "")
+    pb = strip_problem(b_sample.get("存在的问题") or "")
+    if not pa or not pb:
+        return False
+    # 描述必须先足够相似，才考虑合并
+    if overlap_ratio(pa, pb) < 0.7:
+        return False
+    # 位置限制在 3,000 字以内，避免跨章误合
+    return abs(a_span[0] - b_span[0]) <= 3000
+
+
+def strip_problem(text: str) -> str:
+    return re.sub(r"[\s，。；：、,.;:（）()「」『』“”\"']", "", str(text or ""))
+
+
+def overlap_ratio(a: str, b: str) -> float:
+    """两段文本的字符级相似度（短串落在长串里的比例）。"""
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    if not short:
+        return 0.0
+    if short in long:
+        return 1.0
+    # 用 3-gram 覆盖率近似
+    grams = {short[i:i + 3] for i in range(len(short) - 2)}
+    if not grams:
+        return 0.0
+    hit = sum(1 for g in grams if g in long)
+    return hit / len(grams)
 
 
 def cluster_rounds(runs: list[dict], documents: dict[str, str],
@@ -90,7 +136,8 @@ def cluster_rounds(runs: list[dict], documents: dict[str, str],
                 for item in clusters[doc_id]:
                     if item["skill"] != skill:
                         continue
-                    if not same_place(item["span"], span):
+                    if not same_issue(item["skill"], item["span"], item["samples"][0],
+                                      skill, span, finding, documents, doc_id):
                         continue
                     if judge is not None and not judge.same(item["samples"][0], finding):
                         continue
