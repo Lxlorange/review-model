@@ -127,12 +127,17 @@ def main():
     parser.add_argument("--no-verify", action="store_true")
     parser.add_argument("--vision", action="store_true")
     parser.add_argument("--pause", type=int, default=60, help="轮间隔秒数")
-    parser.add_argument("--patience", type=int, default=3, help="首轮后连续多少完整轮零新增停止；0 关闭早停")
-    parser.add_argument("--batch-segments", type=int, default=4)
-    parser.add_argument("--batch-chars", type=int, default=6000)
     args = parser.parse_args()
-    if min(args.rounds, args.batch_segments, args.batch_chars) < 1 or min(args.patience, args.pause) < 0:
-        parser.error("轮数及批大小须为正，patience 和 pause 须非负")
+    if args.rounds < 1 or args.pause < 0:
+        parser.error("--rounds must be positive and --pause must be nonnegative")
+
+    config_path = Path(__file__).with_name("config.json")
+    config = json.loads(config_path.read_text(encoding="utf-8"))["saturation"]
+    for key, minimum in (("patience", 0), ("batch_segments", 1), ("batch_chars", 1)):
+        value = config.get(key)
+        if type(value) is not int or value < minimum:
+            parser.error(f"{config_path}: saturation.{key} must be an integer >= {minimum}")
+    patience = config["patience"]
 
     review.load_env_file(review.ENV_FILE)
     inputs = ROOT / args.input
@@ -144,7 +149,7 @@ def main():
     if not sources or len(hashes) != len(sources):
         raise SystemExit("输入必须包含至少一篇文档，且文档文件名不能重名")
     settings = {"DOCX_PARSER": "fodt", "SKILL_RULES": "full", "SEGMENT_GROUP_BY": "skill",
-                "SEGMENT_PER_CALL": str(args.batch_segments), "SEGMENT_MAX_CHARS": str(args.batch_chars),
+                "SEGMENT_PER_CALL": str(config["batch_segments"]), "SEGMENT_MAX_CHARS": str(config["batch_chars"]),
                 "SEGMENT_MAX_TOKENS": "8192"}
     freeze_config(out_root, hashes, args, settings)
     extra = ["--profile", "dsv4f"]
@@ -167,9 +172,9 @@ def main():
         runs.append(collect_round(out_root / f"round_{index:02d}", documents))
         curve, rows = cluster_rounds(runs, documents)
         quiet = quiet + 1 if index > 1 and curve[-1]["added"] == 0 else 0
-        converged = bool(args.patience and quiet >= args.patience)
+        converged = bool(patience and quiet >= patience)
         summary = {"input": args.input, "rounds": index, "curve": curve, "union_total": len(rows),
-                   "patience": args.patience, "zero_added_rounds": quiet,
+                   "patience": patience, "zero_added_rounds": quiet,
                    "converged": converged, "records": records}
         if index >= last_existing:
             write_summary(out_root, summary, rows)

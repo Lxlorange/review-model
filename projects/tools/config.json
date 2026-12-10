@@ -35,6 +35,11 @@
     "test": "data/inputs/test.jsonl",
     "exp_c_out": "data/runs/diagnostics/exp_c"
   },
+  "saturation": {
+    "patience": 3,
+    "batch_segments": 4,
+    "batch_chars": 6000
+  },
   "segment16": {
     "base": "data/datasets/sft_v1",
     "out": "data/datasets/sft_v2",
