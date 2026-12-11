@@ -99,18 +99,35 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
     url = conf["base"] + "/chat/completions"
     headers = {"Authorization": f"Bearer {conf['key']}",
                "Content-Type": "application/json"}
-    with httpx.Client(timeout=timeout, trust_env=True) as client:
-        request = client.build_request("POST", url, headers=headers, json=payload)
-        if metrics is not None:
-            metrics.update(request_bytes=len(request.content), page_count=len(pages) if pages else 1)
-        started = time.perf_counter()
-        try:
-            response = client.send(request)
+    retries = int(os.environ.get("VL_RETRIES") or 2)
+    backoff = float(os.environ.get("VL_RETRY_BACKOFF_S") or 5)
+    response = None
+    for attempt in range(retries + 1):
+        with httpx.Client(timeout=timeout, trust_env=True) as client:
+            request = client.build_request("POST", url, headers=headers, json=payload)
             if metrics is not None:
-                metrics["http_status"] = response.status_code
-        finally:
-            if metrics is not None:
-                metrics["latency_s"] = round(time.perf_counter() - started, 3)
+                metrics.update(request_bytes=len(request.content), page_count=len(pages) if pages else 1,
+                               attempt=attempt + 1)
+            started = time.perf_counter()
+            try:
+                response = client.send(request)
+                if metrics is not None:
+                    metrics["http_status"] = response.status_code
+            except httpx.ReadTimeout:
+                if metrics is not None:
+                    metrics["http_status"] = "read_timeout"
+                if attempt < retries:
+                    time.sleep(backoff * (attempt + 1))
+                    continue
+                raise
+            finally:
+                if metrics is not None:
+                    metrics["latency_s"] = round(time.perf_counter() - started, 3)
+        # 504/502/503 是网关抖动：探测显示与图片体积无关，重试即可
+        if response.status_code not in (502, 503, 504):
+            break
+        if attempt < retries:
+            time.sleep(backoff * (attempt + 1))
     if response.status_code != 200:
         raise RuntimeError(f"视觉端点 HTTP {response.status_code}: {response.text[:200]}")
     body = response.json()
