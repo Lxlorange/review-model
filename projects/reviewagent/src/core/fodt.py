@@ -142,8 +142,11 @@ class ReviewStyles:
                 labels.append(name + "（定义未解析）")
         ref = f"S{len(self.ids) + 1}"
         self.ids[chain] = ref
-        self.legend[ref] = (" → ".join(labels) or "文档默认") + " | " + " ".join(
-            f"{key}={value}" for key, value in sorted(props.items()))
+        # 只留中文字体：字号、西文字体等对判断条款类型没有帮助，且会撑大 prompt
+        asian = next((value for key, value in props.items()
+                      if key in ("font-name-asian", "font-family-asian")), "")
+        label = " → ".join(labels) or "文档默认"
+        self.legend[ref] = f"{label} | 中文字体={asian}" if asian else label
         return ref
 
 

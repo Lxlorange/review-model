@@ -120,15 +120,12 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "", doc=None,
         if doc is not None and doc.source == "docx":
             section = doc.section_at(segment.char_start)
             layout = doc.layout_context(segment.char_start, segment.char_end, style_book)
-            objects = sorted({kind for b in doc.blocks
-                              if b.char_start < segment.char_end and segment.char_start < b.char_end
-                              for kind in b.object_types})
-            object_line = ("XML 对象类型：" + "、".join(objects) + "。名称仅标识结构。\n") if objects else ""
-            parts.append(f"【{segment.segment_id} 结构旁证】所属章节：{section or '未取得章节层级'}\n" + object_line
+            parts.append(f"【{segment.segment_id} 结构旁证】所属章节：{section or '未取得章节层级'}\n"
                          + (layout or "此范围无已确认的局部版面旁证"))
         parts.append(f"【待审材料 {segment.segment_id}】\n{segment.text.strip()}\n")
     if style_book:
-        parts.append("【本批引用的样式】\n" + "\n".join(f"{key} {value}" for key, value in style_book.items()))
+        parts.append("【本批引用的样式】\n" + "\n".join(
+            f"{key} {value}" for key, value in list(style_book.items())[:5]))
     if focus_skill:
         parts.append(f"规则依据填 {focus_skill}#编号。")
     else:
