@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +66,8 @@ def encode(path: Path) -> tuple[str, str]:
 
 def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
                 question: str = "", anchor: str = "", rules: str = "",
-                evidence: str = "", pages: dict[int, Path] | None = None, anchor_page: int | None = None) -> dict:
+                evidence: str = "", pages: dict[int, Path] | None = None, anchor_page: int | None = None,
+                metrics: dict | None = None) -> dict:
     import httpx
 
     prompt = PROMPTS.get(skill) or PROMPTS["12_tables"]
@@ -98,7 +100,17 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
     headers = {"Authorization": f"Bearer {conf['key']}",
                "Content-Type": "application/json"}
     with httpx.Client(timeout=timeout, trust_env=True) as client:
-        response = client.post(url, headers=headers, json=payload)
+        request = client.build_request("POST", url, headers=headers, json=payload)
+        if metrics is not None:
+            metrics.update(request_bytes=len(request.content), page_count=len(pages) if pages else 1)
+        started = time.perf_counter()
+        try:
+            response = client.send(request)
+            if metrics is not None:
+                metrics["http_status"] = response.status_code
+        finally:
+            if metrics is not None:
+                metrics["latency_s"] = round(time.perf_counter() - started, 3)
     if response.status_code != 200:
         raise RuntimeError(f"视觉端点 HTTP {response.status_code}: {response.text[:200]}")
     body = response.json()

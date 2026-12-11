@@ -77,11 +77,25 @@ class StructuredDocument:
     def sha256(self) -> str:
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
+    def layout_nodes(self, start, end):
+        regions = {}
+        for block in self.blocks:
+            if block.char_end <= start or block.char_start >= end:
+                continue
+            for lo, hi, ref in block.layout:
+                left, right = max(start, block.char_start + lo), min(end, block.char_start + hi)
+                if left < right and ref in self.page_nodes:
+                    regions.setdefault(ref, []).append((left, right))
+        visible = dict.fromkeys(regions)
+        for ref in regions:
+            visible.update(dict.fromkeys(self.page_nodes[ref]["edges"].values()))
+        return regions, visible
+
     def layout_context(self, start: int, end: int, style_book: dict | None = None) -> str:
         """只列出与当前引文范围相交的旁证，不向可引用正文插入标签。"""
         facts = []
         styles = {}
-        regions = {}
+        regions, neighbors = self.layout_nodes(start, end)
         for block in self.blocks:
             if block.char_end <= start or block.char_start >= end:
                 continue
@@ -93,9 +107,7 @@ class StructuredDocument:
                 snippet = self.text[left:min(right, left + 48)].replace("\n", " ")
                 if description in self.style_legend:
                     styles.setdefault(description, []).append(f"[{left},{right})「{snippet[:18]}」")
-                elif description in self.page_nodes:
-                    regions.setdefault(description, []).append(f"[{left},{right})")
-                else:
+                elif description not in self.page_nodes:
                     facts.append(f"- [{left},{right})「{snippet}」{description}")
         for ref, spans in styles.items():
             if style_book is None:
@@ -103,14 +115,11 @@ class StructuredDocument:
             else:
                 style_book[ref] = self.style_legend[ref]
                 facts.append(f"{ref} {' '.join(spans)}")
-        neighbors = dict.fromkeys(regions)
-        for ref in regions:
-            neighbors.update(dict.fromkeys(self.page_nodes[ref]["edges"].values()))
         for page in sorted({self.page_nodes[ref]["page"] for ref in neighbors}):
             facts.append(f"PDF 第 {page} 页宽高 {self.page_sizes[page]} pt")
         for ref in neighbors:
             node = self.page_nodes[ref]
-            anchor = ",".join(regions.get(ref, ()))
+            anchor = ",".join(f"[{a},{b})" for a, b in regions.get(ref, ()))
             edges = " ".join(f"{rel}={other}" for rel, other in node["edges"].items()) if anchor else ""
             facts.append(f"{ref} {anchor} {node['kind']}「{node['text'][:30]}」"
                          f" 框{node['box']} {edges}".rstrip())

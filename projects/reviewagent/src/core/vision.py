@@ -34,7 +34,7 @@ def available(source: Path | None = None) -> tuple[bool, str]:
 def request_key(request):
     return (request.get("segment_id"), tuple(request.get("segments", ())),
             request.get("char_start"), request.get("char_end"), request.get("quote"),
-            request.get("skill"), request.get("rule"), request.get("question"),
+            request.get("object_id"), request.get("skill"), request.get("rule"), request.get("question"),
             str(request.get("page_context")), request.get("claim"), request.get("error"))
 
 
@@ -51,13 +51,14 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
     conf = None
     for request in unique.values():
         record = {k: request[k] for k in ("segment_id", "quote", "skill", "rule", "question",
-                                                 "char_start", "char_end", "segments", "page_context", "claim", "error") if k in request}
+                                                 "char_start", "char_end", "object_id", "segments", "page_context", "claim", "error") if k in request}
         records.append(record)
         try:
             if request.get("error"):
                 # 模型提出的核验请求本身不可执行（引文定位不到等），不算执行失败
-                record.update(status="not_requested", observation=str(request["error"])[:200])
+                record.update(status="insufficient_evidence", observation=str(request["error"])[:200])
                 stats["skipped"] += 1
+                stats["inconclusive"] += 1
                 trace.write("vision_result", **record)
                 continue
             if source.suffix.lower() not in (".docx", ".pdf"):
@@ -107,11 +108,12 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
             record.update(page=page, pages=list(pages))
             skill = request["skill"]
             stats["calls"] += 1
+            record["http"] = {}
             result = visual_check.call_vision(images[page], skill, conf,
-                                              question=request["question"], anchor=quote,
+                                              question=request["question"], anchor=request.get("object_id") or quote,
                                               rules=(get_skill(skill) or "") + "\n本次规则：" + (request.get("rule") or skill),
                                               evidence=request.get("evidence", ""),
-                                              pages=pages, anchor_page=page)
+                                              pages=pages, anchor_page=page, metrics=record["http"])
             items = result.get("findings")
             outcome = result.get("status")
             observation = result.get("observation")
@@ -132,6 +134,7 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
                     "规则依据": request.get("rule") or skill, "skill_used": skill, "source": "vision",
                     "char_offset": request["char_start"], "char_end": request["char_end"],
                     "locate_status": request["locate_status"], "page": page,
+                    **({"object_id": request["object_id"]} if request.get("object_id") else {}),
                     "visual_evidence": item["observation"], "visual_pages": list(pages),
                 })
         except Exception as exc:

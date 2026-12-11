@@ -93,6 +93,11 @@ def same_issue(a_skill, a_span, a_sample, b_skill, b_span, b_sample,
     """
     if a_skill != b_skill:
         return False
+    if a_sample.get("object_id") or b_sample.get("object_id"):
+        return (a_sample.get("object_id") == b_sample.get("object_id")
+                and a_sample.get("page") == b_sample.get("page")
+                and a_sample.get("规则依据") == b_sample.get("规则依据")
+                and overlap_ratio(strip_problem(a_sample.get("存在的问题")), strip_problem(b_sample.get("存在的问题"))) >= 0.7)
     if same_place(a_span, b_span):
         return True
     pa = strip_problem(a_sample.get("存在的问题") or "")
@@ -143,7 +148,10 @@ def cluster_rounds(runs: list[dict], documents: dict[str, str],
             for finding in findings:
                 skill = str(finding.get("skill_used") or "")
                 span = evidence_span(documents[doc_id], finding)
-                if span is None or not skill:
+                anchored_object = (finding.get("locate_status") == "object" and finding.get("source") == "vision"
+                                   and finding.get("verify_status") in ("vision_checked", "verified")
+                                   and finding.get("object_id") and finding.get("page") and finding.get("visual_evidence"))
+                if (span is None and not anchored_object) or not skill:
                     excluded[-1] += 1
                     continue
                 hit = None
@@ -183,16 +191,18 @@ def cluster_rounds(runs: list[dict], documents: dict[str, str],
 
     rows = []
     for doc_id, items in sorted(clusters.items()):
-        for item in sorted(items, key=lambda x: x["span"][0]):
+        for item in sorted(items, key=lambda x: (x["span"] is None, (x["span"] or (0,))[0])):
             first = item["samples"][0]
+            span = item["span"]
             rows.append({
                 "doc_id": doc_id,
                 "skill": item["skill"],
-                "char_start": item["span"][0],
-                "char_end": item["span"][1],
+                "char_start": span[0] if span else None,
+                "char_end": span[1] if span else None,
+                **({k: first[k] for k in ("object_id", "page", "visual_evidence")} if not span else {}),
                 "rounds": sorted(item["rounds"]),
                 "agreement": f"{len(item['rounds'])}/{len(runs)}",
-                "original_text": documents[doc_id][item["span"][0]:item["span"][1]],
+                "original_text": documents[doc_id][span[0]:span[1]] if span else "",
                 "problem": str(first.get("存在的问题") or ""),
                 "suggestion": first.get("修改建议") or "",
                 "rule": first.get("规则依据") or "",

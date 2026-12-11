@@ -7,7 +7,9 @@ import json
 
 def confirmed(item):
     return (item.get("verify_status") in ("verified", "vision_checked")
-            and item.get("locate_status") in ("exact", "partial"))
+            and (item.get("locate_status") in ("exact", "partial") or
+                 (item.get("locate_status") == "object" and item.get("source") == "vision"
+                  and bool(item.get("object_id")) and bool(item.get("visual_evidence")))))
 
 
 def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str, *, records=(),
@@ -46,19 +48,19 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str, *, records=(
             "修改建议": str(item.get("修改建议") or ""),
             "规则依据": str(item.get("规则依据") or ""),
             "skill_used": str(item.get("skill_used") or ""),
-            "char_offset": item.get("char_offset"),
+            "char_offset": None if item.get("locate_status") == "object" else item.get("char_offset"),
             "char_end": item.get("char_end"),
             "source": item.get("source") or "model",
             "locate_status": item.get("locate_status") or "",
             "skill_source": item.get("skill_source") or "",
             "verify_status": item.get("verify_status") or "",
             "verification": item.get("verification"),
-            **{key: item[key] for key in ("page", "layout_evidence", "visual_evidence", "visual_pages") if key in item},
+            **{key: item[key] for key in ("object_id", "page", "layout_evidence", "visual_evidence", "visual_pages") if key in item},
         } for item in items]
         checks = [r for r in records if segment.segment_id in
                   ([r["segment_id"]] if r.get("segment_id") else r.get("segments", []))]
         incomplete = segment.segment_id in incomplete_segments or any(
-            r["status"] in ("insufficient_evidence", "error") for r in checks)
+            r["status"] in ("insufficient_evidence", "error", "not_requested") for r in checks)
         unresolved = any(not confirmed(f) for f in findings_json)
         if parse_only or not segment.skills:
             outcome = "未审查"
@@ -121,7 +123,7 @@ def write_report(path, source, rows, notes, records, parse_only):
         for i, f in enumerate(group, 1):
             location = f["所处位置"] + (f"（PDF 第 {f['page']} 页）" if f.get("page") else "")
             lines.extend([f"### {i}. {location}", "", f"- 规则依据　{f['规则依据']}",
-                          f"- 问题原文　{f['问题原文']}", f"- 存在的问题　{f['存在的问题']}",
+                          (f"- 页面对象　{f['object_id']}" if f.get("object_id") else f"- 问题原文　{f['问题原文']}"), f"- 存在的问题　{f['存在的问题']}",
                           f"- 修改建议　{f['修改建议']}", f"- 定位 / 复核　{f['locate_status']} / {f['verify_status']}"])
             note = (f.get("verification") or {}).get("note")
             if note:
@@ -135,9 +137,9 @@ def write_report(path, source, rows, notes, records, parse_only):
         lines.append("未执行视觉调用。" if parse_only else "无视觉核验请求。")
     for r in records:
         pages = "、".join(map(str, r.get("pages", []))) or "未定位"
-        status = {"checked": "核验完成", "insufficient_evidence": "证据不足", "error": "执行失败"}[r["status"]]
+        status = {"checked": "核验完成", "insufficient_evidence": "证据不足", "error": "执行失败", "not_requested": "请求未执行"}[r["status"]]
         lines.extend([f"- {status} · {r.get('rule') or r.get('skill', '')} · 页 {pages} · "
-                      f"「{r.get('quote', '')}」 {r.get('question', '')}　{r['observation']}"])
+                      f"「{r.get('object_id') or r.get('quote', '')}」 {r.get('question', '')}　{r['observation']}"])
     if notes or partial:
         lines.extend(["", "## 解析与审查范围", ""])
         lines.extend("- " + note for note in notes)

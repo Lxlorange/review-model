@@ -90,14 +90,14 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
     additions, add_stats = add_layer(doc, segments, not parse_only, doc_index, trace, visual_requests)
 
     vision_stats = {"status": "parse_only", "available": False, "requests": 0,
-                    "calls": 0, "errors": 0, "inconclusive": 0, "findings": 0}
+                    "calls": 0, "errors": 0, "inconclusive": 0, "skipped": 0, "findings": 0}
     records = []
     vision_source = Path(doc.rendered_pdf) if doc.rendered_pdf else source
 
     def check_pages(requests):
         result = vision.run(vision_source, work / "render", requests, trace)
         records.extend(result["records"])
-        for key in ("requests", "calls", "errors", "inconclusive"):
+        for key in ("requests", "calls", "errors", "inconclusive", "skipped"):
             vision_stats[key] += result[key]
         vision_stats["findings"] += len(result["findings"])
         return result["findings"]
@@ -142,8 +142,9 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
         for item, need in pending:
             start = item["char_offset"]
             owner = next(seg for seg in segments if seg.char_start <= start < seg.char_end)
-            request = visual_request(doc, [owner], {**need, "quote": item["问题原文"],
-                                     "规则依据": item.get("规则依据")}, item["skill_used"])
+            request = visual_request(doc, [owner], {**need, "segment_id": owner.segment_id,
+                                     "quote": item["问题原文"], "规则依据": item.get("规则依据")},
+                                     item["skill_used"], known_span=(start, item["char_end"], item["locate_status"]))
             request["claim"] = str(item.get("存在的问题") or "")
             if "evidence" in request:
                 request["evidence"] += "\n待复核主张（须自行核实）：" + str(item.get("存在的问题") or "")
