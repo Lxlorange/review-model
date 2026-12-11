@@ -34,7 +34,7 @@
       "base_url": "https:///gateway/v1",
       "model": "deepseek-v4.1-flash-1017",
       "api_key_env": "DS_V4_API_KEY",
-      "api_style": "responses",
+      "api_style": "chat",
       "max_tokens": 8192,
       "timeout": 180,
       "out": "data/runs/eval/dsv4f",

@@ -42,7 +42,7 @@ def parse_json(text: str):
     return None
 
 
-def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
+def dedupe_findings(findings: list[dict], judge=None, trace=None) -> tuple[list[dict], int]:
     """合并重复 finding。
 
     两级判定：
@@ -85,6 +85,8 @@ def dedupe_findings(findings: list[dict], judge=None) -> tuple[list[dict], int]:
                 best[hit_index] = item
         elif len(str(item.get("修改建议") or "")) > len(str(hit.get("修改建议") or "")):
             best[hit_index] = item
+        if trace is not None:
+            trace.write("dedup_merge", inputs=[hit, item], selected=best[hit_index].get("trace_id"))
     return best, dropped
 
 
@@ -195,6 +197,28 @@ def visual_request(doc, batch, need, focus_skill, *, known_span=None):
     return request
 
 
+def _completion(client, trace, stage, context, **params):
+    """调用模型并记录轨迹。网关抖动重试，其余异常直接抛出。"""
+    request = trace.write(stage + "_request", **context, input=params)
+    retries = int(os.environ.get("REVIEW_RETRIES") or 2)
+    backoff = float(os.environ.get("REVIEW_RETRY_BACKOFF_S") or 3)
+    for attempt in range(retries + 1):
+        try:
+            response = client.chat.completions.create(**params)
+            choice = response.choices[0]
+        except Exception as exc:
+            detail = str(exc).lower()
+            trace.write(stage + "_failure", input_step=request, attempt=attempt + 1,
+                        error=str(exc)[:200])
+            if attempt < retries and _transient(detail):
+                time.sleep(backoff * (attempt + 1))
+                continue
+            raise
+        trace.write(stage + "_response", input_step=request, output=choice.message.content,
+                    finish_reason=choice.finish_reason, usage=getattr(response, "usage", None))
+        return response
+
+
 def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests) -> tuple[list[dict], dict]:
     """加法层。默认按 Skill 组织：一个 Skill 一次调用，规则全文注入。
 
@@ -229,6 +253,8 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
     stats["planned_calls"] = len(jobs)
     stats["full_plan_calls"] = len(jobs)
     trace.write("add_plan", group_by=group_by, jobs=len(jobs), full_jobs=stats["full_plan_calls"],
+                plan=[{"skill": job.skill, "segments": [(s.segment_id, s.char_start, s.char_end) for s in job.batch],
+                       "estimated_tokens": job.tokens} for job in jobs],
                 skills=len(skills), context_tokens=budget.context, prompt_budget=budget.limit,
                 output_tokens=budget.output, count_method="tokenizer" if budget.tokenizer else "utf8_bytes")
     findings: list[dict] = []
@@ -238,18 +264,20 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
         focus_skill, batch = job.skill, job.batch
         number += 1
         scope = [seg.segment_id for seg in batch]
+        context = {"batch": number, "skill": focus_skill, "segments": scope,
+                   "ranges": [(s.char_start, s.char_end) for s in batch]}
         if job.tokens > budget.limit:
             stats["errors"] += 1
             stats.setdefault("incomplete_segments", []).extend(scope)
             trace.write("add_error", batch=number, segments=scope, skill=focus_skill,
-                        error="单元和必要旁证超过窗口", estimated=job.tokens, budget=budget.limit)
+                        prompt=job.prompt, error="单元和必要旁证超过窗口", estimated=job.tokens, budget=budget.limit)
             continue
         length_limited = False
         parsed = None
         last_error = ""
         for attempt in range(1 + TRANSIENT_RETRIES):
             try:
-                response = client.chat.completions.create(
+                response = _completion(client, trace, "add", {**context, "attempt": attempt + 1},
                     model=model,
                     messages=[{"role": "user", "content": job.prompt}],
                     temperature=0, seed=42, max_tokens=budget.output)
@@ -268,10 +296,7 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
                     "context_length_exceeded", "maximum context length", "context window",
                     "input is too long", "max_output_tokens reached", "没有返回正文或工具调用：max_output_tokens"))
                 last_error = f"{type(exc).__name__}: {exc}"
-                if not length_limited and attempt < TRANSIENT_RETRIES and _transient(detail):
-                    trace.write("add_retry", batch=number, attempt=attempt, reason=last_error[:160])
-                    time.sleep(RETRY_BACKOFF_S * attempt)
-                    continue
+                # 传输层重试已在 _completion 内完成，这里只处理输出截断
                 break
             parsed = parse_json(content)
             batch_findings = parsed.get("findings") if isinstance(parsed, dict) else None
@@ -304,6 +329,8 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
         batch_findings = parsed.get("findings") if isinstance(parsed, dict) else None
         if isinstance(parsed, dict) and "findings" not in parsed and parsed.get("need_vision"):
             batch_findings = []
+        trace.write("add_parsed", **context, output=parsed)
+        start_finding, start_request = len(findings), len(visual_requests)
         needs = parsed.get("need_vision", [])
         if needs is None or needs is False:
             needs = []
@@ -318,8 +345,10 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
                 item["_visual_request"] = visual_request(doc, batch, need, focus_skill)
                 visual_requests.append(item["_visual_request"])
         visual_requests.extend(visual_request(doc, batch, need, focus_skill) for need in needs)
-        for item in batch_findings:
+        for ordinal, item in enumerate(batch_findings, 1):
+            item["trace_id"] = f"add-{number}-{ordinal}"
             if item.get("判断") not in (None, "", "违规") and not item.get("need_vision"):
+                trace.write("add_filtered", batch=number, input=item, reason="不属于违规候选")
                 continue
             quote = str(item.get("问题原文") or "")
             offset, end, status = locate_quote(doc, quote, batch, item.get("segment_id"),
@@ -341,7 +370,8 @@ def add_layer(doc, segments, use_model: bool, doc_index, trace, visual_requests)
             item["source"] = "model"
             findings.append(item)
         trace.write("add_batch", batch=number, segments=scope, skill=focus_skill, prompt_tokens_estimate=job.tokens,
-                    model_checks=parsed.get("checks"), findings=len(batch_findings))
+                    model_checks=parsed.get("checks"), findings=len(batch_findings),
+                    output=findings[start_finding:], visual_requests=visual_requests[start_request:])
     return findings, stats
 
 
@@ -394,6 +424,7 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
                 or not rules.get(item.get("skill_used"))):
             item["verify_status"] = "unverified"
             stats["unverified"] += 1
+            trace.write("verify_skipped", finding=item, rule_available=bool(rules.get(item.get("skill_used"))))
             keep.append(item)
             continue
         quote = str(item.get("问题原文") or "")
@@ -431,7 +462,7 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
             prompt += ('若裁定依赖尚未确认的页面事实，请仅返回 '
                        '{"need_vision":{"question":"待确认的问题","page_context":"current|previous|next|both"}}。')
         try:
-            response = client.chat.completions.create(
+            response = _completion(client, trace, "verify", {"index": index, "finding": item},
                 model=model, messages=[{"role": "user", "content": prompt}],
                 temperature=0, seed=42, max_tokens=512)
             stats["verify_calls"] += 1
@@ -447,6 +478,7 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
                 need = verdict["need_vision"]
                 if not isinstance(need, dict) or not isinstance(need.get("question"), str) or not need["question"].strip():
                     raise ValueError("复核视觉请求缺少问题")
+                trace.write("verify_pending", finding=item, request=need)
                 pending.append((item, need))
                 continue
             if not isinstance(verdict, dict):
@@ -472,11 +504,12 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
             verdict["decision"] = decision
         except Exception as exc:  # noqa: BLE001
             stats["errors"] += 1
-            trace.write("verify_error", index=index, error=str(exc)[:160])
+            trace.write("verify_error", index=index, trace_id=item.get("trace_id"), error=str(exc))
             item["verify_status"] = "unverified"
             stats["unverified"] += 1
             keep.append(item)
             continue
+        trace.write("verify_decision", trace_id=item.get("trace_id"), output=verdict)
         item["verification"] = verdict
         if decision == "insufficient_evidence":
             item["verify_status"] = "unverified"
