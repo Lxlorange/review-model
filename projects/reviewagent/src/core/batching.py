@@ -25,7 +25,12 @@ class PromptBudget:
     def count(self, prompt):
         if self.tokenizer is not None:
             return len(self.tokenizer.encode(prompt, add_special_tokens=False).ids)
-        return len(prompt.encode("utf-8"))
+        # 无 tokenizer 时估算：中文约 1.5 token/字，ASCII 约 0.3 token/字节。
+        # 直接数 UTF-8 字节会把中文高估数倍，批次切得过碎。
+        wide = sum(1 for ch in prompt if "⺀" <= ch <= "鿿"
+                   or "　" <= ch <= "〿" or "＀" <= ch <= "￯")
+        ascii_bytes = len(prompt.encode("utf-8")) - wide * 3
+        return int(wide * 1.5 + ascii_bytes * 0.3) + 1
 
 
 @dataclass
