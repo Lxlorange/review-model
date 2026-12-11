@@ -201,7 +201,10 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
         "sub_stats": sub_stats,
         "vision": vision_stats,
     }
-    errors = add_stats["errors"] + sub_stats["errors"] + vision_stats["errors"]
+    # 视觉是补充通道：它失败不影响已完成的初审与复核结果
+    errors = add_stats["errors"] + sub_stats["errors"]
     if errors:
-        stats.update(status="failed", error=f"有 {errors} 次审查或核验执行失败，详见 {trace.path}")
+        stats.update(status="failed", error=f"有 {errors} 次审查执行失败，详见 {trace.path}")
+    elif vision_stats["errors"]:
+        stats.update(status="partial", error=f"视觉核验有 {vision_stats['errors']} 次失败，文本审查结果有效")
     return rows, segments, records, stats

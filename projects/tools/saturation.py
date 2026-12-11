@@ -77,7 +77,7 @@ def complete_round(directory, inputs):
                 or item.get("routing", {}).get("policy") != "full"
                 or item["routing"]["selected_pairs"] != len(review.ALL_SKILLS) * item["segments"]
                 or set(item.get("routed_skills", ())) != set(review.ALL_SKILLS)
-                or item.get("status") == "failed" or item["vision"].get("errors", 0)
+                or item.get("status") == "failed"
                 or (record["vision"] and not item["vision"]["available"]
                     and item["vision"].get("status") != "not_requested")
                 or item["add_stats"]["errors"] or item["sub_stats"]["errors"]):

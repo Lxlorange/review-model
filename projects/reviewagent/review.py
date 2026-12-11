@@ -118,6 +118,8 @@ def main():
         results.append(summary)
         if summary.get("status") == "failed":
             print(f"    失败：{summary.get('error')}", flush=True)
+        elif summary.get("status") == "partial":
+            print(f"    部分完成：{summary.get('error')}", flush=True)
         else:
             routing = summary["routing"]
             if routing["policy"] == "full":

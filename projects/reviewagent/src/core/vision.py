@@ -43,7 +43,7 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
     for request in requests:
         unique.setdefault(request_key(request), request)
     records = []
-    stats = {"requests": len(unique), "calls": 0, "errors": 0, "inconclusive": 0}
+    stats = {"requests": len(unique), "calls": 0, "errors": 0, "inconclusive": 0, "skipped": 0}
     findings = []
     pdf = None
     images = {}
@@ -55,7 +55,11 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
         records.append(record)
         try:
             if request.get("error"):
-                raise ValueError(request["error"])
+                # 模型提出的核验请求本身不可执行（引文定位不到等），不算执行失败
+                record.update(status="not_requested", observation=str(request["error"])[:200])
+                stats["skipped"] += 1
+                trace.write("vision_result", **record)
+                continue
             if source.suffix.lower() not in (".docx", ".pdf"):
                 record.update(status="insufficient_evidence", observation="纯文本材料未提供可核验的原始页面")
                 stats["inconclusive"] += 1
