@@ -30,39 +30,11 @@
       "data/inputs/prod_review/docs/test",
       "data/inputs/review"
     ],
-    "exp_a_out": "data/runs/diagnostics/exp_a",
-    "exp_b_out": "data/runs/diagnostics/exp_b",
-    "test": "data/inputs/test.jsonl",
-    "exp_c_out": "data/runs/diagnostics/exp_c"
+    "test": "data/inputs/test.jsonl"
   },
   "saturation": {
     "patience": 3,
     "batch_segments": 4,
     "batch_chars": 6000
-  },
-  "segment16": {
-    "base": "data/datasets/sft_v1",
-    "out": "data/datasets/sft_v2",
-    "min_quote_chars": 8,
-    "pair_tolerance": 1.15,
-    "seed": 42
-  },
-  "variants": {
-    "base_dir": "data/datasets/sft_v1",
-    "out_root": "data/runs/variants",
-    "seed": 42,
-    "variants": {
-      "base": {},
-      "cap_empty": {
-        "cap_empty": 80
-      },
-      "expand": {
-        "target_chars": 3000
-      },
-      "expand_cap": {
-        "target_chars": 3000,
-        "cap_empty": 80
-      }
-    }
   }
 }
