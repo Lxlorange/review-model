@@ -22,25 +22,27 @@ def review_one(source: Path, run_dir: Path, args, *, doc_id=None) -> dict:
     outputs = run_dir / "outputs"
     outputs.mkdir(parents=True, exist_ok=True)
 
+    from core.trace import Trace
     from core import vision
+    trace = Trace(work / "trace.jsonl")
+    trace.write("input", doc_id=doc_id, path=str(source.resolve()), parse_only=args.no_model,
+                verify=args.verify, use_judge=args.judge)
     paged_source = source.suffix.lower() in (".docx", ".pdf")
     if not args.no_model and paged_source:
         ready, reason = vision.available(source)
+        trace.write("vision_preflight", source=source, available=ready, reason=reason)
         if not ready:
-            return {"input": str(source), "status": "failed", "error": f"视觉核验未就绪：{reason}"}
+            return {"input": str(source), "trace": str(trace.path), "status": "failed", "error": f"视觉核验未就绪：{reason}"}
 
     try:
-        doc, parsed_path = parse_source(source, work)
+        doc, parsed_path = parse_source(source, work, trace=trace)
+        trace.write("parse_output", parsed_text=parsed_path, rendered_pdf=doc.rendered_pdf)
         if not args.no_model and source.suffix.lower() == ".docx" and not doc.rendered_pdf:
             raise RuntimeError("未取得 DOCX 核验用 PDF。" + "；".join(doc.notes))
     except Exception as exc:  # noqa: BLE001
-        return {"input": str(source), "status": "failed",
+        trace.write("parse_error", source=source, error=str(exc))
+        return {"input": str(source), "trace": str(trace.path), "status": "failed",
                 "error": f"{type(exc).__name__}: {exc}"[:300]}
-
-    from core.trace import Trace
-    trace = Trace(work / "trace.jsonl")
-    trace.write("input", path=str(source), chars=len(doc.text),
-                degraded=doc.degraded, blocks=len(doc.blocks))
 
     run_id = sha256_of(source)[:12] + "-" + datetime.now(
         timezone(timedelta(hours=8))).strftime("%y%m%d%H%M")
@@ -48,11 +50,12 @@ def review_one(source: Path, run_dir: Path, args, *, doc_id=None) -> dict:
         rows, segments, records, stats = review_document(doc, doc_id, source, work, trace, run_id,
                                                          parse_only=args.no_model, verify=args.verify,
                                                          use_judge=args.judge)
-    except ValueError as exc:
-        return {"doc_id": doc_id, "input": str(source), "status": "failed", "error": str(exc),
+    except Exception as exc:
+        trace.write("review_error", error=str(exc))
+        return {"trace": str(trace.path), "doc_id": doc_id, "input": str(source), "status": "failed", "error": str(exc),
                 "parser_notes": doc.notes}
     report_path = outputs / f"{doc_id}_审查报告.md"
-    write_report(report_path, source, rows, doc.notes, records, args.no_model)
+    write_report(report_path, source, rows, doc.notes, records, args.no_model, trace=trace)
 
     out_path = outputs / f"{doc_id}.jsonl"
     with out_path.open("w", encoding="utf-8", newline="\n") as handle:
@@ -69,8 +72,9 @@ def review_one(source: Path, run_dir: Path, args, *, doc_id=None) -> dict:
 def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=False, verify=True, use_judge=False):
     from core import vision
     paged_source = source.suffix.lower() in (".docx", ".pdf")
+    parsed = trace.write("parsed_document", doc_id=doc_id, run_id=run_id, input=source, output=doc)
     segments = split(doc, 3000)
-    trace.write("segments", count=len(segments))
+    trace.write("segments", input_step=parsed, max_chars=3000, count=len(segments), output=segments)
     if not segments and not parse_only:
         raise ValueError("解析未产生可审查的原文单元")
 
@@ -79,23 +83,26 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
     routing = {"mode": "full", "policy": "parse_only" if parse_only else "full",
                "baseline_pairs": pairs, "selected_pairs": pairs, "calls": 0,
                "prompt_tokens": 0, "completion_tokens": 0, "fallback_segments": 0}
-    trace.write("routing", **routing)
+    trace.write("routing", **routing, assignments={s.segment_id: s.skills for s in segments})
     doc_index = index_mod.build(doc)
     trace.write("index", definitions=len(doc_index.definitions),
-                references=len(doc_index.references))
+                references=len(doc_index.references), input_step=parsed, output=doc_index)
 
     # 索引只作上下文：给模型提供全篇章节/图表清单，不自己出 finding。
     # 确定性规则例外太多（缩略语、术语出现次数等），全部交给模型判断。
     visual_requests = []
     additions, add_stats = add_layer(doc, segments, not parse_only, doc_index, trace, visual_requests)
 
+    trace.write("add_output", enabled=not parse_only, findings=additions, requests=visual_requests, stats=add_stats)
     vision_stats = {"status": "parse_only", "available": False, "requests": 0,
                     "calls": 0, "errors": 0, "inconclusive": 0, "skipped": 0, "findings": 0}
     records = []
     vision_source = Path(doc.rendered_pdf) if doc.rendered_pdf else source
 
     def check_pages(requests):
+        request_step = trace.write("vision_requests", source=vision_source, input=requests)
         result = vision.run(vision_source, work / "render", requests, trace)
+        trace.write("vision_output", input_step=request_step, output=result)
         records.extend(result["records"])
         for key in ("requests", "calls", "errors", "inconclusive", "skipped"):
             vision_stats[key] += result[key]
@@ -129,14 +136,16 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
     if use_judge:
         sys.path.insert(0, str(ROOT / "projects/tools"))
         from semantic_judge import Judge
-        judge = Judge()
-    additions, dedup_dropped = dedupe_findings(additions, judge=judge)
+        judge = Judge(trace=trace)
+    trace.write("dedup_input", input=additions, semantic=use_judge)
+    additions, dedup_dropped = dedupe_findings(additions, judge=judge, trace=trace)
     if judge is not None:
         judge.finish()
-    trace.write("add_total", count=len(additions), dedup_dropped=dedup_dropped)
+    trace.write("add_total", output=additions, count=len(additions), dedup_dropped=dedup_dropped)
 
     pending = []
     kept, sub_stats = subtract_layer(additions, doc, verify, trace, doc_index, pending)
+    trace.write("verify_pass", enabled=verify, kept=kept, pending=pending, stats=sub_stats)
     if pending:
         requests = []
         for item, need in pending:
@@ -163,11 +172,12 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
                 item.update(verify_status="unverified", verification={"note": record["observation"]})
                 sub_stats["unverified"] += 1
                 kept.append(item)
+        trace.write("verify_after_vision", input=candidates)
         final_items, final_stats = subtract_layer(candidates, doc, True, trace, doc_index)
         kept.extend(final_items)
         for key, value in final_stats.items():
             sub_stats[key] += value
-        kept, extra = dedupe_findings(kept)
+        kept, extra = dedupe_findings(kept, trace=trace)
         dedup_dropped += extra
     if not parse_only:
         vision_stats["available"] = paged_source
@@ -175,11 +185,12 @@ def review_document(doc, doc_id, source, work, trace, run_id, *, parse_only=Fals
                                   "inconclusive" if vision_stats["inconclusive"] else
                                   "completed" if records else "not_requested")
         trace.write("vision", **vision_stats)
-    trace.write("subtract", kept=len(kept), **sub_stats)
+    trace.write("subtract", output=kept, kept=len(kept), **sub_stats)
 
     rows = to_eval_rows(doc, doc_id, segments, kept, run_id, records=records,
                         incomplete_segments=set(add_stats.get("incomplete_segments", [])),
                         parse_only=parse_only)
+    trace.write("structured_rows", output=rows)
     stats = {
         "page_graph_nodes": len(doc.page_nodes),
         "chars": len(doc.text),

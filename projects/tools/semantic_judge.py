@@ -53,7 +53,8 @@ def _key(a: dict, b: dict) -> str:
 
 
 class Judge:
-    def __init__(self):
+    def __init__(self, trace=None):
+        self.trace = trace
         load_env()
         self.model = judge_model()
         self.base = os.environ.get("DS_V4_API_BASE", "").rstrip("/")
@@ -73,10 +74,17 @@ class Judge:
 
     def same(self, a: dict, b: dict) -> bool:
         key = _key(a, b)
+        step = None
+        if self.trace is not None:
+            step = self.trace.write("dedup_compare", inputs=[a, b], cache_key=key, model=self.model)
         if key in self.cache:
+            if self.trace is not None:
+                self.trace.write("dedup_cached", input_step=step, same=self.cache[key])
             self.hits += 1
             return bool(self.cache[key])
         if not (self.base and self.key):
+            if self.trace is not None:
+                self.trace.write("dedup_skipped", input_step=step, reason="缺少裁判端点")
             return False
         import httpx
         prompt = PROMPT % (
@@ -84,6 +92,8 @@ class Judge:
             str(a.get("存在的问题") or "")[:200],
             str(b.get("问题原文") or "")[:120],
             str(b.get("存在的问题") or "")[:200])
+        if self.trace is not None:
+            self.trace.write("dedup_model_request", input_step=step, prompt=prompt, temperature=0, max_tokens=300)
         try:
             response = httpx.post(
                 f"{self.base}/chat/completions",
@@ -94,15 +104,23 @@ class Judge:
                 timeout=60)
             self.calls += 1
             if response.status_code != 200:
+                if self.trace is not None:
+                    self.trace.write("dedup_error", input_step=step, status=response.status_code)
                 return False
             text = str(response.json()["choices"][0]["message"]["content"])
+            if self.trace is not None:
+                self.trace.write("dedup_model_response", input_step=step, output=text)
             block = re.search(r"\{[^{}]*\}", text, re.S)
             if not block:
                 block = re.search(r"\{.*\}", text, re.S)
             parsed = json.loads(block.group(0)) if block else {}
             verdict = bool(parsed.get("same"))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if self.trace is not None:
+                self.trace.write("dedup_error", input_step=step, error=str(exc))
             return False
+        if self.trace is not None:
+            self.trace.write("dedup_decision", input_step=step, same=verdict)
         self.cache[key] = verdict
         if self.calls % 20 == 0:
             self._save()

@@ -37,8 +37,9 @@ def _eval_findings(rows, content):
             quote = item["问题原文"]
             verification = item.get("verification") or {}
             findings.append({
-                "finding_id": f"f{len(findings) + 1}", "chapter": item["所处位置"],
+                "finding_id": f"f{len(findings) + 1}", "trace_id": item.get("trace_id"), "chapter": item["所处位置"],
                 "original_text": quote, "original_text_verbatim": quote,
+                "error_type": item["错误类型"], "severity": item["严重程度"],
                 "problem": item["存在的问题"], "suggestion": item["修改建议"],
                 "rule_ref": item["规则依据"], "skill_used": item["skill_used"],
                 "source": item["source"], "char_offset": start, "char_end": end,
@@ -61,9 +62,13 @@ def review(job_id: str, file_name: str, file_content: str) -> dict[str, Any]:
     trace.write("input", file_name=file_name, chars=len(file_content),
                 upload=str(upload_path))
 
-    doc = plain_document(file_content, str(upload_path))
-    rows, segments, records, summary = review_document(
-        doc, job_id, upload_path, traces / job_id, trace, job_id)
+    try:
+        doc = plain_document(file_content, str(upload_path))
+        rows, segments, records, summary = review_document(
+            doc, job_id, upload_path, traces / job_id, trace, job_id)
+    except Exception as exc:
+        trace.write("review_error", error=str(exc))
+        raise
     verified = _eval_findings(rows, file_content)
     add, sub = summary["add_stats"], summary["sub_stats"]
     stats = {
@@ -78,7 +83,7 @@ def review(job_id: str, file_name: str, file_content: str) -> dict[str, Any]:
     }
     safe_name = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in file_name)[:80]
     report_path = reports / f"{safe_name}_{job_id}.md"
-    write_report(report_path, Path(file_name), rows, doc.notes, records, False)
+    write_report(report_path, Path(file_name), rows, doc.notes, records, False, trace=trace)
     trace.write("report", path=str(report_path), stats=stats)
 
     payload = {
@@ -95,4 +100,5 @@ def review(job_id: str, file_name: str, file_content: str) -> dict[str, Any]:
     }
     (tasks / f"{job_id}_result.json").write_text(
         json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    trace.write("done", output=payload)
     return payload

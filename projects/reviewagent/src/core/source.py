@@ -39,7 +39,7 @@ def mineru_convert(pdf: Path) -> str:
     return MineruClient().parse(pdf)
 
 
-def parse_source(source: Path, work: Path):
+def parse_source(source: Path, work: Path, *, trace=None):
     """返回 (StructuredDocument, 解析后文本路径)。
 
     DOCX 走 LibreOffice → FODT：python-docx 会静默丢掉内容控件（w:sdt）里的
@@ -50,7 +50,7 @@ def parse_source(source: Path, work: Path):
     path = work / f"{source.stem}.md"
     if suffix == ".docx":
         from core.fodt import load_docx
-        doc = load_docx(source, work)
+        doc = load_docx(source, work, trace=trace)
         path.write_bytes(doc.text.encode("utf-8"))
         return doc, path
     if suffix == ".txt":

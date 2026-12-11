@@ -67,7 +67,7 @@ def encode(path: Path) -> tuple[str, str]:
 def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
                 question: str = "", anchor: str = "", rules: str = "",
                 evidence: str = "", pages: dict[int, Path] | None = None, anchor_page: int | None = None,
-                metrics: dict | None = None) -> dict:
+                metrics: dict | None = None, trace=None, request_step=None) -> dict:
     import httpx
 
     prompt = PROMPTS.get(skill) or PROMPTS["12_tables"]
@@ -79,7 +79,7 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
                   "精确字体名称、磅值和 Word 设置不能靠像素猜测。只回答此问题。"
                   "只报告能从截图直接证实且不适用豁免的违规。"
                   "能确认判断时 status 填 checked；多处匹配或缺少必要上下文时填 insufficient_evidence 且 findings 为空。"
-                  '合规、豁免和证据不足也须填写顶层 observation。只输出 JSON：{"status":"checked","observation":"可见事实及结论理由","findings":[{"problem":"具体违规","suggestion":"最小修改",'
+                  '合规、豁免和证据不足也须填写顶层 observation。只输出 JSON：{"status":"checked","observation":"可见事实及结论理由","findings":[{"problem":"具体违规","suggestion":"最小修改","error_type":"具体缺陷类别","severity":"严重（强制）/一般（推荐）/建议（优化）三选一，仅填名称",'
                   '"observation":"图上实际看到的标记、位置及其归属依据"}]}')
     content = [{"type": "text", "text": prompt}]
     for number, path in (pages or {anchor_page: image_path}).items():
@@ -102,6 +102,10 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
     retries = int(os.environ.get("VL_RETRIES") or 2)
     backoff = float(os.environ.get("VL_RETRY_BACKOFF_S") or 5)
     response = None
+    if trace is not None:
+        image_paths = {str(n): str(Path(p).resolve()) for n, p in (pages or {anchor_page: image_path}).items()}
+        request_step = trace.write("vision_model_request", input_step=request_step, model=conf["model"],
+                                   prompt=prompt, images=image_paths, temperature=0, max_tokens=1024)
     for attempt in range(retries + 1):
         with httpx.Client(timeout=timeout, trust_env=True) as client:
             request = client.build_request("POST", url, headers=headers, json=payload)
@@ -113,7 +117,12 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
                 response = client.send(request)
                 if metrics is not None:
                     metrics["http_status"] = response.status_code
+                if trace is not None:
+                    trace.write("vision_http", input_step=request_step, attempt=attempt + 1,
+                                status=response.status_code, latency_s=time.perf_counter() - started)
             except httpx.ReadTimeout:
+                if trace is not None:
+                    trace.write("vision_timeout", input_step=request_step, attempt=attempt + 1)
                 if metrics is not None:
                     metrics["http_status"] = "read_timeout"
                 if attempt < retries:
@@ -132,6 +141,8 @@ def call_vision(image_path: Path, skill: str, conf: dict, timeout: float = 180,
         raise RuntimeError(f"视觉端点 HTTP {response.status_code}: {response.text[:200]}")
     body = response.json()
     text = str((body.get("choices") or [{}])[0].get("message", {}).get("content", "")).strip()
+    if trace is not None:
+        trace.write("vision_model_response", input_step=request_step, output=text, usage=body.get("usage"))
     text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
     text = re.sub(r"```$", "", text).strip()
     block = re.search(r"\{.*\}", text, re.S)

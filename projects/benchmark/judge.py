@@ -105,26 +105,26 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
 
 
 class Judge:
-    def __init__(self, config: dict[str, Any], api_key: str):
+    def __init__(self, config: dict[str, Any], api_key: str, *, instructions: str = INSTRUCTIONS):
         if not api_key:
             raise ValueError("projects/benchmark/.env 缺少 DS_V4_API_KEY")
         self.config = config
         self.api_key = api_key
         self.last_request = 0.0
-        self.instructions = INSTRUCTIONS
+        self.instructions = instructions
         self.judge_id = hashlib.sha256(json.dumps({
             "config": config,
             "instructions": self.instructions,
         }, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
-    def _request(self, gt: dict[str, Any], prediction: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def request_json(self, inputs: dict[str, Any]) -> tuple[dict[str, Any], str]:
         base = self.config["judge_api_base"].rstrip("/")
         parsed = urllib.parse.urlsplit(base)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         url = base if base.endswith("/responses") else base + "/responses"
         body_fields = {
             "model": self.config["judge_model"], "instructions": self.instructions,
-            "input": json.dumps({"reference": gt, "prediction": prediction}, ensure_ascii=False),
+            "input": json.dumps(inputs, ensure_ascii=False),
             "temperature": 0,
             "max_output_tokens": int(self.config["judge_max_output_tokens"]),
         }
@@ -180,7 +180,7 @@ class Judge:
             return {"source": "different_conclusion", "verdict": validate(
                 {"conclusion_same": False, "matches": [], "reason": "只有一方有 finding"},
                 len(gf), len(pf))}
-        response, raw = self._request(gt, prediction)
+        response, raw = self.request_json({"reference": gt, "prediction": prediction})
         verdict = extract_json(raw)
         if verdict is None:
             raise ValueError(f"裁判响应无效: 无法解析 JSON; raw={raw[:500]}")

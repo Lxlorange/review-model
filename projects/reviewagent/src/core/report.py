@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+
+from core.skill_store import SKILL_DIR
 
 
 def confirmed(item):
@@ -46,6 +52,8 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str, *, records=(
             "问题原文": str(item.get("问题原文") or ""),
             "存在的问题": str(item.get("存在的问题") or ""),
             "修改建议": str(item.get("修改建议") or ""),
+            "错误类型": str(item.get("错误类型") or item.get("error_type") or ""),
+            "严重程度": str(item.get("严重程度") or item.get("severity") or ""),
             "规则依据": str(item.get("规则依据") or ""),
             "skill_used": str(item.get("skill_used") or ""),
             "char_offset": None if item.get("locate_status") == "object" else item.get("char_offset"),
@@ -55,7 +63,7 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str, *, records=(
             "skill_source": item.get("skill_source") or "",
             "verify_status": item.get("verify_status") or "",
             "verification": item.get("verification"),
-            **{key: item[key] for key in ("object_id", "page", "layout_evidence", "visual_evidence", "visual_pages") if key in item},
+            **{key: item[key] for key in ("trace_id", "object_id", "page", "layout_evidence", "visual_evidence", "visual_pages") if key in item},
         } for item in items]
         checks = [r for r in records if segment.segment_id in
                   ([r["segment_id"]] if r.get("segment_id") else r.get("segments", []))]
@@ -103,46 +111,158 @@ def to_eval_rows(doc, doc_id: str, segments, findings, run_id: str, *, records=(
     return rows
 
 
-def write_report(path, source, rows, notes, records, parse_only):
-    predictions = [r["prediction_json"] for r in rows]
-    findings = [f for p in predictions for f in p["findings"]]
-    checked = [f for f in findings if confirmed(f)]
-    pending = [f for f in findings if f not in checked]
-    partial = [r["sample_id"] for r in rows if r["prediction_json"]["checks"][0]["结果"] == "待确认"]
-    skipped = sum(p["checks"][0]["结果"] == "未审查" for p in predictions)
-    lines = ["# GB/T 1.1-2020 标准符合性审查报告", "", source.name, "", "## 总体结论", ""]
-    if parse_only:
-        lines.append("仅完成文档解析。")
-    else:
-        lines.append(f"已确认违规 {len(checked)} 项，未复核或定位待确认的候选 {len(pending)} 项。"
-                     f"证据或执行不完整的单元 {len(partial)} 个，未审查单元 {skipped} 个。")
-    for title, group in (("详细问题清单", checked), ("待确认候选", pending)):
-        lines.extend(["", f"## {title}", ""])
-        if not group:
-            lines.append("无。")
-        for i, f in enumerate(group, 1):
-            location = f["所处位置"] + (f"（PDF 第 {f['page']} 页）" if f.get("page") else "")
-            lines.extend([f"### {i}. {location}", "", f"- 规则依据　{f['规则依据']}",
-                          (f"- 页面对象　{f['object_id']}" if f.get("object_id") else f"- 问题原文　{f['问题原文']}"), f"- 存在的问题　{f['存在的问题']}",
-                          f"- 修改建议　{f['修改建议']}", f"- 定位 / 复核　{f['locate_status']} / {f['verify_status']}"])
-            note = (f.get("verification") or {}).get("note")
-            if note:
-                lines.append(f"- 复核说明　{note}")
-            for key, label in (("layout_evidence", "样式及版面旁证"), ("visual_evidence", "视觉观察")):
-                if f.get(key):
-                    lines.extend(["", f"{label}", "", str(f[key])])
-            lines.append("")
-    lines.extend(["", "## 视觉核验记录", ""])
-    if not records:
-        lines.append("未执行视觉调用。" if parse_only else "无视觉核验请求。")
-    for r in records:
-        pages = "、".join(map(str, r.get("pages", []))) or "未定位"
-        status = {"checked": "核验完成", "insufficient_evidence": "证据不足", "error": "执行失败", "not_requested": "请求未执行"}[r["status"]]
-        lines.extend([f"- {status} · {r.get('rule') or r.get('skill', '')} · 页 {pages} · "
-                      f"「{r.get('object_id') or r.get('quote', '')}」 {r.get('question', '')}　{r['observation']}"])
-    if notes or partial:
-        lines.extend(["", "## 解析与审查范围", ""])
-        lines.extend("- " + note for note in notes)
-        if partial:
-            lines.append("- 待确认单元　" + "、".join(partial))
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+CONFIDENCE = {"high": "🟢 high", "low": "🔴 low", "unknown": "⚪ unknown"}
+
+
+def _inline(value):
+    return " ".join(str(value or "").splitlines()).strip()
+
+
+def _skill_names():
+    names = {}
+    for path in SKILL_DIR.glob("[0-9][0-9]_*.md"):
+        with path.open(encoding="utf-8") as handle:
+            title = handle.readline().strip()
+        names[path.stem] = title.removeprefix("# GB/T 1.1-2020 ").removesuffix("审查")
+    return names
+
+
+def _report_data(rows):
+    # 保持原文章节顺序。相同规则、缺陷及整改等级可合并，各处原文和建议仍分别保留。
+    groups = defaultdict(list)
+    dimensions = set()
+    incomplete = set()
+    for row in rows:
+        meta = row["meta"]
+        if isinstance(meta, str):
+            meta = json.loads(meta)
+        skills = set(filter(None, meta.get("skill_id", "").split(",")))
+        prediction = row["prediction_json"]
+        dimensions.update(skills)
+        if row.get("generation_status") != "ok" or prediction["checks"][0]["结果"] == "未审查":
+            incomplete.update(skills)
+        for item in sorted(prediction["findings"], key=lambda f: f.get("char_offset") or 0):
+            skill = item.get("skill_used") or "未归类"
+            dimensions.add(skill)
+            confidence = "high" if confirmed(item) else "unknown"
+            severity = _inline(item.get("严重程度"))
+            category = _inline(item.get("错误类型"))
+            key = (skill, item.get("规则依据"), category or _inline(item.get("存在的问题")),
+                   severity, confidence)
+            groups[key].append(item)
+    return groups, sorted(dimensions), incomplete
+
+
+def _detail(template, number, items, confidence):
+    def collect(field):
+        values = [_inline(item.get(field)) for item in items]
+        return "；".join(dict.fromkeys(v for v in values if v))
+
+    locations, quotes, observations = [], [], []
+    for item in items:
+        location = _inline(item.get("所处位置")) or "章节待确认"
+        if item.get("page"):
+            location += f"（PDF 第 {item['page']} 页）"
+        quote = _inline(item.get("问题原文"))
+        if item.get("object_id"):
+            location += " · " + _inline(item["object_id"])
+        locations.append(location)
+        quotes.append(quote or "无文字引文，见页面对象")
+        note = (item.get("verification") or {}).get("note")
+        if not note:
+            note = f"定位 {item.get('locate_status') or '未知'}，复核 {item.get('verify_status') or '未执行'}"
+        observations.append(_inline(note))
+        for field, label in (("规则依据", "依据"), ("visual_evidence", "视觉观察"),
+                             ("layout_evidence", "版面旁证")):
+            if item.get(field):
+                observations.append(f"{label}：{_inline(item[field])}")
+    problem = collect("存在的问题")
+    title = collect("错误类型") or _inline(items[0].get("存在的问题"))
+    suggestion = collect("修改建议") or "待补充具体修改建议"
+    fields = {"1": str(number), "问题简述": title, "章条号": "；".join(dict.fromkeys(locations)),
+              "原始写法": "；".join(f"{loc}：{q}" for loc, q in zip(locations, quotes))
+                         if len(items) > 1 else quotes[0],
+              "违反了什么规则": problem, "应改成什么": suggestion,
+              "具体缺陷类别；不可用 Skill 名代替": collect("错误类型") or "待核定",
+              "high/low/unknown": CONFIDENCE[confidence],
+              "复核意见": "；".join(dict.fromkeys(observations))}
+    rendered = re.sub(r"\{([^{}]+)\}", lambda match: fields[match[1]],
+                      template.replace("🟢/🔴/⚪ ", ""))
+    return rendered, f"第 {number} 项 {title} — {suggestion}"
+
+
+def write_report(path, source, rows, notes, records, parse_only, *, trace=None):
+    template = (SKILL_DIR / "00_report_template.md").read_text(encoding="utf-8")
+    block = template.split("```markdown\n", 1)[1].split("\n```", 1)[0]
+    header, overview, dimension, details, actions = block.strip().split("\n\n---\n\n")
+    groups, skills, incomplete = _report_data(rows)
+    names = _skill_names()
+    dimensions = "、".join(names.get(s, s) for s in skills) if not parse_only else ""
+    header = header.format_map({"文件名": _inline(source.name),
+                                "日期": datetime.now(timezone(timedelta(hours=8))).date().isoformat(),
+                                "模型名": "未调用" if parse_only else os.getenv("MODEL_NAME") or "未记录",
+                                "涉及的 skill 列表": dimensions or "未审查"})
+    confidence_counts = Counter()
+    per_skill = Counter()
+    severe = set()
+    priority = defaultdict(list)
+    ungraded = []
+    detail_lines = []
+    example = "#### " + details.split("\n#### ", 1)[1]
+    for number, ((skill, _, _, severity, confidence), items) in enumerate(groups.items(), 1):
+        confidence_counts[confidence] += 1
+        per_skill[skill] += 1
+        rendered, action = _detail(example, number, items, confidence)
+        detail_lines.append(rendered)
+        if confidence != "high" or severity not in ("严重", "一般", "建议"):
+            ungraded.append(str(number))
+        else:
+            priority[severity].append(action)
+            if severity == "严重":
+                severe.add(skill)
+
+    conclusion = (f"本次审查确认 {confidence_counts['high']} 项问题，"
+                  f"另有 {len(groups) - confidence_counts['high']} 项待核实。")
+    if parse_only or not rows or not skills:
+        conclusion = "仅完成文档解析，尚无审查结论。"
+    elif incomplete:
+        conclusion += "部分审查单元执行不完整。"
+    summary = [overview.splitlines()[0], "", conclusion, "", "| 置信度 | 数量 |", "|--------|-----:|"]
+    summary.extend(f"| {label} | {confidence_counts[key]} |" for key, label in CONFIDENCE.items())
+    summary.append(f"| **合计** | **{len(groups)}** |")
+    for note in notes:
+        summary.append(f"\n> 解析说明：{_inline(note)}")
+    for record in records:
+        pages = "、".join(map(str, record.get("pages", ()))) or "未定位"
+        summary.append(f"\n> 视觉核验（{record['status']}，页 {pages}）："
+                       f"{_inline(record.get('question'))} {_inline(record.get('observation'))}")
+
+    table = dimension.splitlines()[:4]
+    for skill in skills:
+        if parse_only:
+            rating = "未审查"
+        elif skill in severe:
+            rating = "❌"
+        elif per_skill[skill] or skill in incomplete:
+            rating = "⚠️"
+        else:
+            rating = "✅"
+        table.append(f"| {names.get(skill, skill)} | {per_skill[skill]} | {rating} |")
+    if not skills:
+        table.append("| 未审查 | 0 | — |")
+    detail_text = details.splitlines()[0] + "\n\n" + ("\n\n".join(detail_lines) or "无。")
+    action_lines = [actions.splitlines()[0]]
+    if ungraded:
+        action_lines.extend(["", "第 " + "、".join(ungraded) + " 项需先核实问题或整改等级。"])
+    headings = [line for line in actions.splitlines() if line.startswith("### ")]
+    for heading, level in zip(headings, ("严重", "一般", "建议")):
+        action_lines.extend(["", heading, ""])
+        action_lines.extend([f"{i}. {value}" for i, value in enumerate(priority[level], 1)] or ["无。"])
+    sections = (header, "\n".join(summary), "\n".join(table), detail_text, "\n".join(action_lines))
+    markdown = "\n\n---\n\n".join(sections) + "\n"
+    path.write_text(markdown, encoding="utf-8")
+    if trace is not None:
+        trace.write("report_rendered", template=SKILL_DIR / "00_report_template.md", path=path,
+                    report_findings={number: [item.get("trace_id") for item in items]
+                                     for number, items in enumerate(groups.values(), 1)},
+                    output=markdown)

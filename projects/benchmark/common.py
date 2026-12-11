@@ -74,8 +74,54 @@ def fingerprint(config: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
+def dataset_records(path: Path):
+    """JSONL 保留物理行号，JSON 数组使用从 1 开始的元素序号。"""
+    with path.open(encoding="utf-8-sig") as handle:
+        for line in handle:
+            if line.strip():
+                break
+        else:
+            return
+        handle.seek(0)
+        if line.lstrip().startswith("["):
+            for index, row in enumerate(json.load(handle), 1):
+                yield index, row
+        else:
+            for index, line in enumerate(handle, 1):
+                if line.strip():
+                    yield index, json.loads(line)
+
+
+def normalize_question(row, location):
+    if not isinstance(row, dict):
+        raise ValueError(f"{location}: 需要题目对象")
+    meta = row.get("meta", {})
+    if isinstance(meta, str):
+        meta = json.loads(meta)
+    if not isinstance(meta, dict):
+        raise ValueError(f"{location}: meta 必须为对象")
+    if "messages" in row:
+        messages = row["messages"]
+        if (not isinstance(messages, list) or len(messages) != 2
+                or any(not isinstance(m, dict) for m in messages)
+                or [m.get("role") for m in messages] != ["user", "assistant"]):
+            raise ValueError(f"{location}: 需要 user/assistant 两条消息")
+        prompt, gt = (m.get("content") for m in messages)
+        raw_id = meta.get("sample_id")
+    else:
+        prompt, gt = row.get("prompt"), row.get("gt")
+        raw_id = row.get("sample_id")
+        if raw_id is None:
+            raise ValueError(f"{location}: prompt/gt 格式需要 sample_id")
+        if isinstance(gt, dict):
+            gt = json.dumps(gt, ensure_ascii=False)
+    if not isinstance(prompt, str) or not isinstance(gt, str):
+        raise ValueError(f"{location}: prompt 和参考答案必须可读取为文本")
+    return raw_id, prompt, gt, meta
+
+
 def load_inputs(paths: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """按配置顺序读取多个 JSONL；sample_id 跨文件唯一。"""
+    """按配置顺序读取题集，sample_id 跨文件唯一。"""
     rows: list[dict[str, Any]] = []
     files: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -84,33 +130,15 @@ def load_inputs(paths: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, 
         if not path.is_file():
             raise FileNotFoundError(f"L1 输入不存在: {path}")
         start = len(rows)
-        with path.open(encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, 1):
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                messages = row.get("messages")
-                if not isinstance(messages, list) or len(messages) != 2:
-                    raise ValueError(f"{path}:{line_number}: 需要 user/assistant 两条消息")
-                user, assistant = messages
-                if user.get("role") != "user" or assistant.get("role") != "assistant":
-                    raise ValueError(f"{path}:{line_number}: 消息角色不正确")
-                if not isinstance(user.get("content"), str) or not isinstance(assistant.get("content"), str):
-                    raise ValueError(f"{path}:{line_number}: 消息内容必须为字符串")
-                meta = row.get("meta") or {}
-                if isinstance(meta, str):
-                    meta = json.loads(meta)
-                if not isinstance(meta, dict):
-                    raise ValueError(f"{path}:{line_number}: meta 必须为对象")
-                raw_id = meta.get("sample_id")
-                sample_id = str(raw_id if raw_id is not None else f"line-{line_number}")
-                if sample_id in seen:
-                    raise ValueError(f"重复 sample_id: {sample_id}")
-                seen.add(sample_id)
-                rows.append({"sample_id": sample_id, "source_file": str(path),
-                             "source_line": line_number,
-                             "prompt": user["content"], "gt": assistant["content"],
-                             "meta": meta})
+        for line_number, row in dataset_records(path):
+            raw_id, prompt, gt, meta = normalize_question(row, f"{path}:{line_number}")
+            sample_id = str(raw_id if raw_id is not None else f"line-{line_number}")
+            if sample_id in seen:
+                raise ValueError(f"重复 sample_id: {sample_id}")
+            seen.add(sample_id)
+            rows.append({"sample_id": sample_id, "source_file": str(path),
+                         "source_line": line_number, "prompt": prompt, "gt": gt,
+                         "meta": meta})
         files.append({
             "path": str(path),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),

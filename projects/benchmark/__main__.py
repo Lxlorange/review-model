@@ -244,4 +244,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if sys.argv[1:]:
+        from .report_scores import main as score_reports
+        score_reports()
+    else:
+        main()

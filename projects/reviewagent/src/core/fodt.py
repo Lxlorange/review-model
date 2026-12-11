@@ -396,14 +396,20 @@ def docx_to_fodt(source: Path, out_dir: Path) -> Path:
     return convert_docx(source, out_dir, "fodt")
 
 
-def load_docx(source: Path, work: Path) -> StructuredDocument:
+def load_docx(source: Path, work: Path, *, trace=None) -> StructuredDocument:
     """DOCX → FODT → StructuredDocument。"""
     fodt = docx_to_fodt(source, work)
+    if trace is not None:
+        trace.write("docx_to_fodt", input=source, output=fodt)
     doc = parse_fodt(fodt)
+    if trace is not None:
+        trace.write("fodt_blocks", input=fodt, output=doc.blocks, styles=doc.style_legend)
     from core.docx_layout import attach_page_evidence
     try:
         pdf = convert_docx(source, work, "pdf")
         doc.rendered_pdf = str(pdf)
+        if trace is not None:
+            trace.write("docx_to_pdf", input=source, output=pdf)
         attach_page_evidence(doc, pdf)
     except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError, ET.ParseError) as exc:
         doc.notes.append(f"PDF 版面证据不可用：{exc}")

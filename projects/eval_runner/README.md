@@ -40,6 +40,9 @@ python -m projects.eval_runner.run_baseline --profile lora --agent reviewagent_b
 
 ## 对比
 
+将同名 GT 和学生报告交给 `python -m projects.benchmark --gold GT目录 --candidate 本次运行目录` 可计算整篇诊断分数。命令与数据格式见[项目入口与数据流](../README.md)。以下命令比较成本与文本重合度。
+
+
 ```bash
 python -m projects.eval_runner.compare_runs \
   --a data/runs/eval/lora/reviewagent_baseline \

@@ -52,6 +52,8 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
     for request in unique.values():
         record = {k: request[k] for k in ("segment_id", "quote", "skill", "rule", "question",
                                                  "char_start", "char_end", "object_id", "segments", "page_context", "claim", "error") if k in request}
+        request_step = trace.write("vision_request", input=request, source=source)
+        record["request_step"] = request_step
         records.append(record)
         try:
             if request.get("error"):
@@ -90,6 +92,7 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
             if page is None:
                 hits = render.locate(pdf, quote, all_pages=True) if page_count > 1 else []
                 candidate_pages = {h["page"] for h in hits} if page_count > 1 else {1}
+                trace.write("vision_locate", input_step=request_step, candidate_pages=sorted(candidate_pages), hits=hits)
                 if len(candidate_pages) != 1:
                     record.update(status="insufficient_evidence",
                                   observation=f"引文无法定位到唯一页面，候选页数 {len(candidate_pages)}")
@@ -113,7 +116,9 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
                                               question=request["question"], anchor=request.get("object_id") or quote,
                                               rules=(get_skill(skill) or "") + "\n本次规则：" + (request.get("rule") or skill),
                                               evidence=request.get("evidence", ""),
-                                              pages=pages, anchor_page=page, metrics=record["http"])
+                                              pages=pages, anchor_page=page, metrics=record["http"],
+                                              trace=trace, request_step=request_step)
+            trace.write("vision_parsed", input_step=request_step, output=result)
             items = result.get("findings")
             outcome = result.get("status")
             observation = result.get("observation")
@@ -127,10 +132,12 @@ def run(source: Path, out_dir: Path, requests: list[dict], trace) -> dict:
                 stats["inconclusive"] += 1
             record.update(status=outcome, observation=observation, findings=len(items))
             trace.write("vision_result", **record)
-            for item in items:
+            for ordinal, item in enumerate(items, 1):
                 findings.append({
+                    "trace_id": f"vision-{request_step}-{ordinal}",
                     "判断": "违规", "所处位置": request["heading"], "问题原文": quote,
                     "存在的问题": item["problem"], "修改建议": item.get("suggestion") or "",
+                    "错误类型": item.get("error_type") or "", "严重程度": item.get("severity") or "",
                     "规则依据": request.get("rule") or skill, "skill_used": skill, "source": "vision",
                     "char_offset": request["char_start"], "char_end": request["char_end"],
                     "locate_status": request["locate_status"], "page": page,

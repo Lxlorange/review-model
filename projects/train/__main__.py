@@ -128,7 +128,7 @@ def predict(config):
 
 def test_vllm(config):
     """Compatibility entry point for the shared benchmark configuration."""
-    from .evaluate import main as evaluate_main
+    from projects.benchmark.predict import main as evaluate_main
 
     evaluate_main()
 

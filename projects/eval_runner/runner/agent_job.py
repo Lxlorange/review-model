@@ -164,6 +164,9 @@ def main():
         if out["status"] != "completed" and not out["error"]:
             out["error"] = "审查未完成"
     except Exception as exc:
+        partial_trace = Path(spec["data_dir"]) / "traces" / f"{spec['job_id']}.jsonl"
+        if partial_trace.is_file():
+            out["trace_path"] = str(partial_trace)
         out["error"] = f"{exc}\n{traceback.format_exc()[-1500:]}"
     result_path.parent.mkdir(parents=True, exist_ok=True)
     result_path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
