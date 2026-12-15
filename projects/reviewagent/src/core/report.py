@@ -172,8 +172,7 @@ def _detail(template, number, items, confidence):
         if not note:
             note = f"定位 {item.get('locate_status') or '未知'}，复核 {item.get('verify_status') or '未执行'}"
         observations.append(_inline(note))
-        for field, label in (("规则依据", "依据"), ("visual_evidence", "视觉观察"),
-                             ("layout_evidence", "版面旁证")):
+        for field, label in (("visual_evidence", "视觉观察"), ("layout_evidence", "版面旁证")):
             if item.get(field):
                 observations.append(f"{label}：{_inline(item[field])}")
     problem = collect("存在的问题")
