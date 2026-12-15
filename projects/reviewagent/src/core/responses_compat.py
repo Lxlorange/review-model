@@ -16,6 +16,17 @@ def _input_items(messages):
     for message in messages:
         role = message.get("role", "user")
         content = message.get("content") or ""
+        if role == "user" and isinstance(content, list):
+            parts = []
+            for part in content:
+                if part["type"] == "image_url":
+                    parts.append({"type": "input_image", "image_url": part["image_url"]["url"]})
+                elif part["type"] == "text":
+                    parts.append({"type": "input_text", "text": part["text"]})
+                else:
+                    raise ValueError(f"Unsupported user content type: {part['type']}")
+            items.append({"role": "user", "content": parts})
+            continue
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         if role in ("system", "developer"):

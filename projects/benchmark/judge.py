@@ -107,7 +107,7 @@ def validate(value: Any, gt_count: int, pred_count: int) -> dict[str, Any]:
 class Judge:
     def __init__(self, config: dict[str, Any], api_key: str, *, instructions: str = INSTRUCTIONS):
         if not api_key:
-            raise ValueError("projects/benchmark/.env 缺少 DS_V4_API_KEY")
+            raise ValueError("projects/benchmark/.env 缺少 JUDGE_API_KEY")
         self.config = config
         self.api_key = api_key
         self.last_request = 0.0
@@ -117,7 +117,7 @@ class Judge:
             "instructions": self.instructions,
         }, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
-    def request_json(self, inputs: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def request_json(self, inputs: dict[str, Any], *, image: str | None = None) -> tuple[dict[str, Any], str]:
         base = self.config["judge_api_base"].rstrip("/")
         parsed = urllib.parse.urlsplit(base)
         origin = f"{parsed.scheme}://{parsed.netloc}"
@@ -128,6 +128,10 @@ class Judge:
             "temperature": 0,
             "max_output_tokens": int(self.config["judge_max_output_tokens"]),
         }
+        if image is not None:
+            body_fields["input"] = [{"role": "user", "content": [
+                {"type": "input_text", "text": json.dumps(inputs, ensure_ascii=False)},
+                {"type": "input_image", "image_url": image}]}]
         extra = self.config.get("judge_extra_body") or {}
         if isinstance(extra, dict):
             for key, value in extra.items():

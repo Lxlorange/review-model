@@ -6,7 +6,7 @@
 
 评估 Base Qwen3.8-27B 与 LoRA 微调后的审查模型在标准审查单题上的表现。Base 与 LoRA 在同一输入、同一 GT 上的配对差异用于分析微调收益。
 
-整篇文档的验证改由人工测试和灰度测试承担，不在 benchmark 内自动评分。原 L2（整篇 Review Agent 报告相对 DSV4F 的一致性）已移除；`reviewagent` 保留为生产审查后端。
+本文描述 L1 单题评分。整篇报告可通过 `python -m projects.benchmark --gold ... --candidate ...` 对同名参考报告评分，业务验收另行人工核实。入口见[能力评测](README.md)。
 
 | 层级 | 评估单位 | 输入与参照 | 被评分对象 |
 |---|---|---|---|
@@ -27,12 +27,7 @@ L1 的 GT 就是 test 文件的 assistant 答案，不再为本轮重新核验�
 
 ## 3. 输入
 
-`projects/train/config.json` 的 `eval_test_files` 是有序文件列表，当前包含：
-
-- `data/datasets/sft_v1/test.jsonl`：样本级检查集，3,239 条；
-- `data/runs/official.jsonl`：书本案例，68 条。
-
-两个文件格式相同，`meta.sample_id` 跨文件唯一。`manifest.json` 记录每个文件路径、SHA-256 和行数；评分时重新读取同一列表并按顺序对齐。
+`projects/train/config.json` 的 `eval_test_files` 当前仅包含 `data/datasets/sft_v2/test.jsonl`（3,239 题）。书本案例 `data/runs/official.jsonl`（68 题）未计入这组成绩。配置多个文件时，sample_id 须跨文件唯一。`manifest.json` 记录每个文件路径、SHA-256 和行数；评分时重新读取同一列表并按顺序对齐。
 
 ## 4. 记号与公式
 
@@ -42,7 +37,9 @@ L1 的 GT 就是 test 文件的 assistant 答案，不再为本轮重新核验�
 - (D_i)：在 (M_i) 中同一错误类型的数量；
 - (A_i)：在 (M_i) 中修改效果与参照一致的数量。
 
-### 4.1 诊断与纠错
+### 4.1 主指标与分项
+
+模型选型使用共同有效题目的问题级修复 F1，直接计算 2ΣA/(Σp+Σg)。只有预测和参考总数都为零时，该 F1 才无定义。按 Skill 列出相同配对子集的样本数、精确率和召回率。
 
 对有效裁判集合求和，使用 Micro 口径：
 
@@ -61,7 +58,7 @@ $$
 
 分母为 0 时指标为 N/A，不能擅自填 0。
 
-### 4.2 CMCS
+### 4.2 论文辅助指标 CMCS
 
 仅对 (g_i>0) 的评估单位定义：
 
@@ -94,7 +91,7 @@ $$
 
 ## 5. 运行
 
-`python -m projects.train.evaluate` 读取 `eval_test_files` 的全部样本，对 Base 和 LoRA 各生成一次回答，并计算 GT assistant token 的 teacher-forced loss。它按北京时间建立新的 `pred_YYMMDDHHMM` 输出目录，生成记录逐条落盘；所有 loss 完成后将 manifest 标为 `complete`。GPU 由 `projects/train/config.json` 的 `eval_gpu_ids` 指定。
+`python -m projects.benchmark.predict` 读取 `eval_test_files` 的全部样本，对 Base 和 LoRA 各生成一次回答，并计算 GT assistant token 的 teacher-forced loss。它按北京时间建立新的 `pred_YYMMDDHHMM` 输出目录，生成记录逐条落盘；所有 loss 完成后将 manifest 标为 `complete`。GPU 由 `projects/train/config.json` 的 `eval_gpu_ids` 指定。
 
 `python -m projects.benchmark` 读取 `projects/benchmark/config.json` 中**手动指定**的 `l1.prediction_run_dir`，不自动选最近运行，也不加载 GPU。按 `sample_id` 将预测与当次 manifest 记录的输入对齐；裁判 API 对非平凡答案做一对一语义配对。报告 loss、整条一致性、DP/DR/DF1、CP/CC/CF1/CAR、`CMCS_L1_GT`、空 GT 题报告率、Base/LoRA 配对改进与退化，以及按任务类别、Skill、输入文件和 prompt 长度分层。
 
@@ -102,6 +99,6 @@ $$
 
 ## 6. 配置
 
-`projects/train/config.json` 管理训练与 `train.evaluate` 的本地模型、adapter、GPU、上下文、评测输入列表和预测目录。`projects/benchmark/config.json` 集中管理 L1 预测目录、裁判 API 及固定 CMCS 参数；API 密钥放 `projects/benchmark/.env`。benchmark 不读取训练配置，也不需要 GPU。
+`projects/train/config.json` 管理训练与 `benchmark.predict` 的本地模型、adapter、GPU、上下文、评测输入列表和预测目录。`projects/benchmark/config.json` 集中管理 L1 预测目录、裁判 API 及固定 CMCS 参数；API 密钥放 `projects/benchmark/.env`。benchmark 不读取训练配置，也不需要 GPU。
 
 L1 报告必须明确显示**评估单位、参照来源、裁判覆盖率、有效输入数和指标后缀**。

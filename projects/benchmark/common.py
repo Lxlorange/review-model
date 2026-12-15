@@ -18,6 +18,10 @@ def settings() -> dict[str, Any]:
     for key in ("l1", "judge", "metrics"):
         if not isinstance(config.get(key), dict):
             raise ValueError(f"benchmark/config.json 缺少 {key} 对象")
+    for field in ("judge_api_base", "judge_model"):
+        override = read_env(field.upper())
+        if override:
+            config["judge"][field] = override
     return config
 
 
@@ -55,7 +59,7 @@ def read_env(name: str) -> str:
         return os.environ[name]
     path = CONFIG_FILE.with_name(".env")
     if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             key, sep, value = line.partition("=")
             if sep and key.strip() == name:
                 return value.strip().strip('"\'')

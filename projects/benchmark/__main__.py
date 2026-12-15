@@ -10,6 +10,7 @@ from typing import Any
 from .common import (
     append_jsonl, fingerprint, load_inputs, read_env, read_jsonl, settings, write_json,
 )
+from .rescore import compare
 from .judge import Judge, parse_answer
 from .metrics import counts as reference_counts, summary as reference_summary
 
@@ -184,12 +185,13 @@ def main() -> None:
         if len(records) != len(rows) or any(item.get("run_id") != run_id for item in records):
             raise ValueError(f"test_{name}.jsonl 未覆盖当前 test 或 run_id 不匹配")
         generated[name] = records
-    judge = Judge(config["judge"], read_env("DS_V4_API_KEY"))
+    judge = Judge(config["judge"], read_env("JUDGE_API_KEY"))
     evaluated = {name: evaluate_model(name, rows, generated[name], output_dir, judge)
                  for name in ("base", "lora")}
     base, lora = evaluated["base"], evaluated["lora"]
     paired = [i for i in range(len(rows)) if base[i]["judge_status"] == lora[i]["judge_status"] == "ok"]
     report = {
+        "primary_metric": "repair_f1", "paired_repair": compare(evaluated),
         "run_id": run_id, "test_files": run_config["test_files"],
         "adapter_name_or_path": run_config["adapter_name_or_path"],
         "judge_model": config["judge"]["judge_model"],
@@ -216,6 +218,7 @@ def main() -> None:
     for name in ("base", "lora"):
         item = report[name]
         lines.extend(["", f"## {name}", "",
+                      f"- 共同可评题修复 F1：{report['paired_repair']['paired'][name]['repair_f1']}",
                       f"- GT token loss：{item['mean_gt_token_loss']}",
                       f"- 语义完全一致率（有效裁判）：{item['full_match_rate_judged']}",
                       f"- 结论一致率：{item['conclusion_same_rate']}",
@@ -229,13 +232,13 @@ def main() -> None:
             group = [row for row in evaluated[model] if Path(row["source_file"]).name == name]
             item = reference_summary(group, parameters=config["metrics"])
             lines.append(f"- {name} {model}: 样本={item['total_units']}，"
-                         f"CMCS_L1_GT={item['cmcs_l1_gt']}，Diagnosis F1={item['diagnosis_f1']}")
+                         f"修复 F1={item['repair_f1']}，Diagnosis F1={item['diagnosis_f1']}")
     lines.extend(["", "## 单题 GT 指标", ""])
     for name in ("base", "lora"):
         item = report["reference_metrics"][name]
         lines.append(
-            f"- {name}: CMCS_L1_GT={item['cmcs_l1_gt']}, "
-            f"Diagnosis F1={item['diagnosis_f1']}, Correction F1={item['correction_f1']}, "
+            f"- {name}（各自有效样本）: 修复 F1={item['repair_f1']}, "
+            f"Diagnosis F1={item['diagnosis_f1']}, "
             f"空 GT 题报告率={item['negative_reference_alarm_rate']}"
         )
     lines.extend(["", "完整分层、分子分母和失败计数见 report.json。", ""])
@@ -246,7 +249,10 @@ def main() -> None:
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:]:
+    if sys.argv[1:2] == ["gb100"]:
+        from .question_mode import main as gb100
+        gb100(sys.argv[2:])
+    elif sys.argv[1:]:
         from .report_scores import main as score_reports
         score_reports()
     else:

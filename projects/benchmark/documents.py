@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .common import dataset_records, read_env, settings, write_json
 from .judge import INSTRUCTIONS, Judge
-from .metrics import divide, f1
+from .metrics import divide, f1, issue_matches, repair_metrics, sum_repairs
 
 
 def index_rows(rows, source):
@@ -71,20 +71,22 @@ def score(reference, candidate, model_reference, judge):
         decision = judge.compare(ref, pred)
     except (ValueError, RuntimeError) as exc:
         return {"status": "judge_error", "input_alignment": identity, "error": str(exc)}
+    g, n = len(ref["findings"]), len(pred["findings"])
+    matches = issue_matches(decision["verdict"], g, n)
+    fixed = sum(m["same_fix_effect"] and bool(ref["findings"][m["gt_index"]]["suggestion"].strip())
+                and bool(pred["findings"][m["pred_index"]]["suggestion"].strip()) for m in matches)
     return {"status": "ok", "input_alignment": identity,
+            "repair": repair_metrics(g, n, len(matches), fixed),
             "reference_count": len(ref["findings"]), "candidate_count": len(pred["findings"]),
             "source": decision["source"], "verdict": decision["verdict"]}
 
 
 def summarize(rows):
     valid = [row for row in rows if row["status"] == "ok"]
-    matches = [m for row in valid for m in row["verdict"]["matches"]]
-    found = sum(m["same_location_issue"] for m in matches)
-    fixed = sum(m["same_location_issue"] and m["same_fix_effect"] for m in matches)
-    ref = sum(row["reference_count"] for row in valid)
-    pred = sum(row["candidate_count"] for row in valid)
+    totals = sum_repairs([row["repair"] for row in valid])
+    ref, pred, found, fixed = (totals[k] for k in ("G", "N", "M", "A"))
     precision, recall = divide(found, pred), divide(found, ref)
-    return {"status_counts": dict(Counter(row["status"] for row in rows)),
+    return {"primary_metric": "repair_f1", **totals, "status_counts": dict(Counter(row["status"] for row in rows)),
             "judged_documents": len(valid), "union_documents": len(rows),
             "input_alignment": dict(Counter(row["input_alignment"] for row in valid)),
             "reference_findings": ref, "candidate_findings": pred,
@@ -110,7 +112,7 @@ def main():
     config = settings()["judge"]
     role = "参照是教师报告，衡量与教师的一致性。" if args.teacher else "参照是人工标注的整篇文档问题清单。"
     instructions = INSTRUCTIONS.replace("参照是 test 输入中的真实 GT。", role)
-    judge = Judge(config, read_env("DS_V4_API_KEY"), instructions=instructions)
+    judge = Judge(config, read_env("JUDGE_API_KEY"), instructions=instructions)
     details = {}
     for doc_id in sorted(reference.keys() | candidate.keys()):
         details[doc_id] = score(reference.get(doc_id), candidate.get(doc_id), bool(args.teacher), judge)

@@ -6,6 +6,8 @@ import math
 from collections import Counter
 from typing import Any
 
+from .judge import validate
+
 
 def divide(numerator: float, denominator: float) -> float | None:
     return numerator / denominator if denominator else None
@@ -17,12 +19,37 @@ def f1(precision: float | None, recall: float | None) -> float | None:
     return 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
 
+def repair_metrics(g, n, m, a):
+    if not 0 <= a <= m <= min(g, n):
+        raise ValueError(f"修复计数无效: G={g}, N={n}, M={m}, A={a}")
+    return {"G": g, "N": n, "M": m, "A": a,
+            "repair_precision": divide(a, n), "repair_recall": divide(a, g),
+            "repair_f1": divide(2 * a, n + g),
+            "location_recall": divide(m, g), "location_f1": divide(2 * m, n + g),
+            "car": divide(a, m), "unlocated_reference": g - m,
+            "located_without_repair": m - a, "unmatched_predictions": n - m}
+
+
+def sum_repairs(rows):
+    g = n = m = a = 0
+    for row in rows:
+        g += row["G"]
+        n += row["N"]
+        m += row["M"]
+        a += row["A"]
+    return repair_metrics(g, n, m, a)
+
+
+def issue_matches(verdict, g, n):
+    checked = validate(dict(verdict), g, n)
+    return [match for match in checked["matches"] if match["same_location_issue"]]
+
+
 def counts(row: dict[str, Any]) -> dict[str, int]:
     """One-to-one match counts; a repair may pass despite a wrong type label."""
     if row["judge_status"] != "ok":
         raise ValueError("只能统计有效裁判行")
-    matches = row["verdict"]["matches"]
-    same_issue = [match for match in matches if match["same_location_issue"]]
+    same_issue = issue_matches(row["verdict"], row["gt_findings"], row["prediction_findings"])
     diagnosis = [match for match in same_issue if match["same_error_type"]]
     repaired = [match for match in same_issue if match["same_fix_effect"]]
     return {
@@ -59,7 +86,7 @@ def summary(rows: list[dict[str, Any]], parameters: dict[str, Any]) -> dict[str,
     negative = [item for item in per_unit if item["g"] == 0]
     status = Counter(row["judge_status"] for row in rows)
     return {
-        "metric_name": "CMCS_L1_GT",
+        "metric_name": "repair_f1", **repair_metrics(g, p, m, a),
         "unit": "test_question",
         "reference": "test_jsonl_assistant",
         "total_units": len(rows), "judged_units": len(valid),
@@ -70,7 +97,7 @@ def summary(rows: list[dict[str, Any]], parameters: dict[str, Any]) -> dict[str,
         "diagnosis_precision": dp, "diagnosis_recall": dr,
         "diagnosis_f1": f1(dp, dr),
         "correction_precision": cp, "corrected_coverage": cc,
-        "correction_f1": f1(cp, cc), "conditional_acceptance_rate": divide(a, m),
+        "correction_f1": divide(2 * a, p + g), "conditional_acceptance_rate": divide(a, m),
         "cmcs_l1_gt": divide(cmcs_sum, g),
         "positive_units": len(positive), "negative_units": len(negative),
         "negative_reference_alarm_rate": divide(

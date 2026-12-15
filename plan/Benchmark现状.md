@@ -13,7 +13,7 @@
 | 文档划分 | 当前 v2 的 train 有 201 个文档 ID，dev 有 30 个。分别与 test 核对，ID 交集均为 0。此项核对限于文档 ID |
 | 输入长度 | 12 月归档按 Qwen3.8 的 `prompt_tokens` 计，3,218 题 ≤8,192，13 题在 (8,192, 16,384]，8 题 >16,384。只有 21 题超过 8K |
 | 数据版本 | 当前磁盘上的 `sft_v1/test.jsonl` 和 `sft_v2/test.jsonl` 字节相同。SHA-256 均为 `24267e341f5e4c3b46fca763be605fb00d907218a43badb7ad34764ec3052b69`，与 12 月 manifest 一致 |
-| 书本案例 | `data/runs/official.jsonl` 的 68 题在本地存在，与上述测试集的 sample_id 无交集。旧评估说明列出两份文件，当前配置和 12 月 manifest 仅包含前述 3,239 题，表内成绩均未计入这 68 题 |
+| 书本案例 | `data/runs/official.jsonl` 的 68 题在本地存在，与上述测试集的 sample_id 无交集。当前配置和 12 月 manifest 仅包含前述 3,239 题，表内成绩均未计入这 68 题 |
 
 一题由 `messages` 中的一条 user 输入、一条 assistant 参考答案以及 `meta.sample_id` 等元数据组成。L1 以该 assistant 答案为 GT。逐行核对后，两轮的 Base 和 LoRA 结果均与当前 test 的 3,239 个 sample_id 顺序一致。11 月 manifest 仅保存旧服务器单文件路径，当时的输入字节哈希无从据此验证。[训练配置](../projects/train/config.json) · [数据读取规则](../projects/benchmark/common.py) · [评估方案](../projects/benchmark/evaluation_plan.md)
 
@@ -58,8 +58,8 @@
 
 ## 运行方式与后续对照
 
-1. **本地预测。** `python -m projects.train.evaluate` 按训练配置加载 Base 和指定 LoRA，保存生成结果与 teacher-forced GT token loss。当前预测上下文 32,768，最大输出 8,192。12 月的两组预测已经具备，补评分时可复用。[预测入口](../projects/train/evaluate.py)
+1. **本地预测。** `python -m projects.benchmark.predict` 按训练配置加载 Base 和指定 LoRA，保存生成结果与 teacher-forced GT token loss。当前预测上下文 32,768，最大输出 8,192。12 月的两组预测已经具备，补评分时可复用。[预测入口](../projects/benchmark/predict.py)
 2. **L1 评分。** 在 `projects/benchmark/config.json` 的 `l1.prediction_run_dir` 填写指定归档的绝对路径，再运行 `python -m projects.benchmark`。当前该字段是 `null`，当前裁判配置为 `qwen3.8-max`。脚本先校验 manifest、输入指纹和预测行，再输出逐题结果、配对改进与退化、诊断与修改指标及分层报告。11 月归档使用旧版单文件 manifest；当前入口要求 `config.test_files`。要横比三组模型，须为三组使用一致的 GT、裁判版本和匹配逻辑，并保留裁判覆盖率。[评分配置](../projects/benchmark/config.json) · [评分入口](../projects/benchmark/__main__.py)
-3. **冻结版 J→K。** L1 可以复用作单题回归。要比较实际初审，应额外固定同一批 `ReviewJob.prompt`、批次组成、输入证据及生成预算，比较旧 Base、当前 Adapter1 和候选 Base 的可见证据召回、空样本误报、引文定位及视觉请求。现有 L1 入口固定读取 Base/LoRA 两组，本地 GT loss 还依赖权重；API 候选可以比较输出质量，GT loss 可单列为未采集。整篇 `eval_runner`、人工报告和多轮饱和试验有独立产物，其结果还受解析、视觉及复核影响。[Benchmark 说明](../projects/benchmark/README.md) · [冻结版流水线](冻结版流水线数据流与接口样例.md)
+3. **冻结版 J→K。** L1 可以复用作单题回归。要比较实际初审，应额外固定同一批 `ReviewJob.prompt`、批次组成、输入证据及生成预算，比较旧 Base、当前 Adapter1 和候选 Base 的可见证据召回、空样本误报、引文定位及视觉请求。现有 L1 入口固定读取 Base/LoRA 两组，本地 GT loss 还依赖权重；API 候选可以比较输出质量，GT loss 可单列为未采集。整篇 `eval_runner`、人工报告和多轮饱和试验有独立产物，其结果还受解析、视觉及复核影响。[Benchmark 说明](../projects/benchmark/README.md) · [冻结版流水线](流水线数据流.md)
 
 本地仍待补齐的是 **12 月当前 Adapter1 的同口径语义成绩**，以及 **冻结 J→K 请求的配对评测**。前者已有生成结果，后者需要固定生产提示和相应的业务参照。本轮盘点未启动 Qwen4 或调用付费裁判。
