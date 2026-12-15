@@ -127,9 +127,14 @@ def _skill_names():
     return names
 
 
+def _brief_note(item):
+    return _inline((item.get("verification") or {}).get("summary") or "")
+
+
 def _report_data(rows):
     # 保持原文章节顺序。相同规则、缺陷及整改等级可合并，各处原文和建议仍分别保留。
     groups = defaultdict(list)
+    brief = {}
     dimensions = set()
     incomplete = set()
     for row in rows:
@@ -150,15 +155,17 @@ def _report_data(rows):
             key = (skill, item.get("规则依据"), category or _inline(item.get("存在的问题")),
                    severity, confidence)
             groups[key].append(item)
-    return groups, sorted(dimensions), incomplete
+            if not brief.get(key[1]):
+                brief[key[1]] = _brief_note(item)
+    return groups, sorted(dimensions), incomplete, brief
 
 
-def _detail(template, number, items, confidence):
+def _detail(template, number, items, confidence, note=""):
     def collect(field):
         values = [_inline(item.get(field)) for item in items]
         return "；".join(dict.fromkeys(v for v in values if v))
 
-    locations, quotes, observations = [], [], []
+    locations, quotes = [], []
     for item in items:
         location = _inline(item.get("所处位置")) or "章节待确认"
         if item.get("page"):
@@ -168,13 +175,9 @@ def _detail(template, number, items, confidence):
             location += " · " + _inline(item["object_id"])
         locations.append(location)
         quotes.append(quote or "无文字引文，见页面对象")
-        note = (item.get("verification") or {}).get("note")
-        if not note:
-            note = f"定位 {item.get('locate_status') or '未知'}，复核 {item.get('verify_status') or '未执行'}"
-        observations.append(_inline(note))
-        for field, label in (("visual_evidence", "视觉观察"), ("layout_evidence", "版面旁证")):
-            if item.get(field):
-                observations.append(f"{label}：{_inline(item[field])}")
+    if not note:
+        note = "；".join(dict.fromkeys(f"定位 {item.get('locate_status') or '未知'}，"
+                                       f"复核 {item.get('verify_status') or '未执行'}" for item in items))
     problem = collect("存在的问题")
     title = collect("错误类型") or _inline(items[0].get("存在的问题"))
     suggestion = collect("修改建议") or "待补充具体修改建议"
@@ -184,7 +187,7 @@ def _detail(template, number, items, confidence):
               "违反了什么规则": problem, "应改成什么": suggestion,
               "具体缺陷类别；不可用 Skill 名代替": collect("错误类型") or "待核定",
               "high/low/unknown": CONFIDENCE[confidence],
-              "复核意见": "；".join(dict.fromkeys(observations))}
+              "复核意见": note}
     rendered = re.sub(r"\{([^{}]+)\}", lambda match: fields[match[1]],
                       template.replace("🟢/🔴/⚪ ", ""))
     return rendered, f"第 {number} 项 {title} — {suggestion}"
@@ -194,7 +197,7 @@ def write_report(path, source, rows, notes, records, parse_only, *, trace=None):
     template = (SKILL_DIR / "00_report_template.md").read_text(encoding="utf-8")
     block = template.split("```markdown\n", 1)[1].split("\n```", 1)[0]
     header, overview, dimension, details, actions = block.strip().split("\n\n---\n\n")
-    groups, skills, incomplete = _report_data(rows)
+    groups, skills, incomplete, briefs = _report_data(rows)
     names = _skill_names()
     dimensions = "、".join(names.get(s, s) for s in skills) if not parse_only else ""
     header = header.format_map({"文件名": _inline(source.name),
@@ -208,10 +211,10 @@ def write_report(path, source, rows, notes, records, parse_only, *, trace=None):
     ungraded = []
     detail_lines = []
     example = "#### " + details.split("\n#### ", 1)[1]
-    for number, ((skill, _, _, severity, confidence), items) in enumerate(groups.items(), 1):
+    for number, ((skill, rule, _, severity, confidence), items) in enumerate(groups.items(), 1):
         confidence_counts[confidence] += 1
         per_skill[skill] += 1
-        rendered, action = _detail(example, number, items, confidence)
+        rendered, action = _detail(example, number, items, confidence, briefs.get(rule, ""))
         detail_lines.append(rendered)
         if confidence != "high" or severity not in ("严重", "一般", "建议"):
             ungraded.append(str(number))

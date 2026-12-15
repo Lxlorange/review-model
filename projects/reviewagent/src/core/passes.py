@@ -447,6 +447,8 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
         prompt = (
             "你是标准审查复核员。依据规则全文、结构索引和原文窗口判断。缺少证据时不要推测。\n"
             "只输出 JSON。decision 取 confirmed、refuted 或 insufficient_evidence。另填 note 和布尔值 suggestion_minimal。\n"
+            "所有裁定都必须填 summary。summary 给出一句话结论，只陈述事实与判断，不复述证据、不写规则编号，30 字以内；note 写完整推理与证据引用。\n"
+            '输出示例：{"decision":"refuted","summary":"封面已标注CCS号，缺少CCS号的主张不成立。","note":"……","suggestion_minimal":true}\n'
             "confirmed 需要核实原文或页面对象、违规事实和规则前提。\n"
             "refuted 需要明确反证。counterevidence 对象的 source 取 text、heading、rule 或 vision，"
             "quote 填逐字反证，note 说明它如何推翻这条具体主张。"
@@ -500,8 +502,10 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
                         or not any(ch.isalnum() for ch in cited) or not isinstance(verdict.get("note"), str) or not verdict["note"].strip()
                         or not any(cited in evidence for evidence in sources.get(str(counter.get("source")), []))):
                     decision = "insufficient_evidence"
-                    verdict["evidence_note"] = "未取得可核对的明确反证，保留候选。"
+                verdict["summary"] = "未取得可核对的明确反证，保留候选。"
             verdict["decision"] = decision
+            if not isinstance(verdict.get("summary"), str) or not verdict["summary"].strip():
+                verdict["summary"] = "复核未给出简短结论。"
         except Exception as exc:  # noqa: BLE001
             stats["errors"] += 1
             trace.write("verify_error", index=index, trace_id=item.get("trace_id"), error=str(exc))
