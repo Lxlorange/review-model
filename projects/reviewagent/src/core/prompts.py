@@ -150,7 +150,8 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "", doc=None,
                 parts.append(head.rstrip())
         parts.append(f"【待审材料 {segment.segment_id}】\n{segment.text.strip()}\n")
     if style_book:
-        parts.append("【本批引用的样式】\n" + "\n".join(f"{key} {value}" for key, value in style_book.items()))
+        parts.append("【本批引用的样式】\n" + "\n".join(
+            f"{key} {value}" for key, value in list(style_book.items())[:5]))
     points = checklist(skill_texts.get(focus_skill) or "") if focus_skill else ""
     if points:
         parts.append("【对照刚读过的待审正文】\n"

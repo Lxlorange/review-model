@@ -92,38 +92,41 @@ class StructuredDocument:
         return regions, visible
 
     def layout_context(self, start: int, end: int, style_book: dict | None = None) -> str:
-        """只列出与当前引文范围相交的旁证，不向可引用正文插入标签。"""
+        """只列出与当前引文范围相交的旁证，不向可引用正文插入标签。
+
+        输出按块合并为一行，不带 PDF 坐标与页号；几何信息留给视觉核验阶段重新定位。
+        """
         facts = []
         styles = {}
-        regions, neighbors = self.layout_nodes(start, end)
+        kinds = []
         for block in self.blocks:
             if block.char_end <= start or block.char_start >= end:
                 continue
+            snippets = []
             for lo, hi, description in block.layout:
                 left = max(block.char_start + lo, start)
                 right = min(block.char_start + hi, end)
                 if left >= right:
                     continue
-                snippet = self.text[left:min(right, left + 48)].replace("\n", " ")
+                snippet = self.text[left:min(right, left + 40)].replace("\n", " ")
                 if description in self.style_legend:
-                    styles.setdefault(description, []).append(f"[{left},{right})「{snippet[:18]}」")
+                    styles.setdefault(description, []).append(f"「{snippet[:16]}」")
                 elif description not in self.page_nodes:
-                    facts.append(f"- [{left},{right})「{snippet}」{description}")
+                    snippets.append(f"「{snippet}」{description}")
+            if snippets:
+                facts.append("- " + "，".join(snippets[:3]))
+            objects = sorted(set(block.object_types))
+            if objects:
+                kinds.append("、".join(objects))
         for ref, spans in styles.items():
             if style_book is None:
-                facts.append(f"{ref} {' '.join(spans)}：{self.style_legend[ref]}")
+                facts.append(f"{ref} {' '.join(spans[:2])}：{self.style_legend[ref]}")
             else:
                 style_book[ref] = self.style_legend[ref]
-                facts.append(f"{ref} {' '.join(spans)}")
-        for page in sorted({self.page_nodes[ref]["page"] for ref in neighbors}):
-            facts.append(f"PDF 第 {page} 页宽高 {self.page_sizes[page]} pt")
-        for ref in neighbors:
-            node = self.page_nodes[ref]
-            anchor = ",".join(f"[{a},{b})" for a, b in regions.get(ref, ()))
-            edges = " ".join(f"{rel}={other}" for rel, other in node["edges"].items()) if anchor else ""
-            facts.append(f"{ref} {anchor} {node['kind']}「{node['text'][:30]}」"
-                         f" 框{node['box']} {edges}".rstrip())
-        return "\n".join(facts)
+                facts.append(f"{ref} {' '.join(spans[:2])}")
+        if kinds:
+            facts.append("XML 对象类型：" + "、".join(dict.fromkeys(kinds)))
+        return "\n".join(facts[:12])
 
     def page_for(self, start: int, end: int) -> int | None:
         pages = {page for b in self.blocks if b.char_start <= start < b.char_end

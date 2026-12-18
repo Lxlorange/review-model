@@ -34,7 +34,7 @@
   },
   "saturation": {
     "patience": 3,
-    "batch_segments": 4,
+    "batch_segments": 1,
     "batch_chars": 6000
   }
 }
