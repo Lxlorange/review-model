@@ -41,6 +41,9 @@
       "extra_body": {
         "reasoning": {
           "effort": "none"
+        },
+        "thinking": {
+          "type": "disabled"
         }
       }
     }

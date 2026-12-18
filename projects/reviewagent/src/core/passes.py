@@ -466,7 +466,7 @@ def subtract_layer(findings: list[dict], doc, use_verify: bool, trace, doc_index
         try:
             response = _completion(client, trace, "verify", {"index": index, "finding": item},
                 model=model, messages=[{"role": "user", "content": prompt}],
-                temperature=0, seed=42, max_tokens=512)
+                temperature=0, seed=42, max_tokens=2048)
             stats["verify_calls"] += 1
             if getattr(response, "usage", None):
                 stats["verify_completion_tokens"] += int(response.usage.get("completion_tokens") or 0)

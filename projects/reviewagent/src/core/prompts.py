@@ -38,7 +38,25 @@ SYSTEM_RULES = (
     '"规则依据":"本次 Skill#编号","question":"需确认的具体视觉事实","page_context":"current|previous|next|both"}。引文重名时可加 before、after（紧邻的逐字原文）。也可使用 object_id 代替 quote，尤其是无题插图。不得单用解析占位符或纯标点定位。没有请求时省略或填 []。\n'
     "判断全篇缺项时参考索引，结合原文核实。索引含候选项，可能误识别、漏识别或截断。"
     "本段或索引未出现都不足以证明全篇缺失。"
+    "全篇索引和目次只能帮助查找，不能据此对未出现在本批正文中的要素给出合规或违规。\n"
 )
+
+
+LAYOUT_SKILLS = frozenset({
+    "11_figures", "12_tables", "13_values_formulas", "14_notes_examples_footnotes",
+})
+
+
+def checklist(text: str) -> str:
+    mark = "## 检查要点"
+    start = text.find(mark)
+    if start < 0:
+        return ""
+    body = text[start:]
+    stop = body.find("\n<!--")
+    if stop >= 0:
+        body = body[:stop]
+    return body.strip()
 
 
 def condense(text: str, limit: int = 1600) -> str:
@@ -107,7 +125,8 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "", doc=None,
     if context:
         parts.append(context + "\n")
 
-    if doc is not None and doc.source == "docx":
+    show_layout = not focus_skill or focus_skill in LAYOUT_SKILLS
+    if doc is not None and doc.source == "docx" and show_layout:
         parts.append(LAYOUT_RULES)
         if doc.notes:
             parts.append("解析说明：" + "；".join(doc.notes))
@@ -119,16 +138,25 @@ def build_prompt(batch, doc_index, skill_texts, focus_skill: str = "", doc=None,
     for segment in batch:
         if doc is not None and doc.source == "docx":
             section = doc.section_at(segment.char_start)
-            layout = doc.layout_context(segment.char_start, segment.char_end, style_book)
-            objects = sorted({kind for b in doc.blocks
-                              if b.char_start < segment.char_end and segment.char_start < b.char_end
-                              for kind in b.object_types})
-            object_line = ("XML 对象类型：" + "、".join(objects) + "。名称仅标识结构。\n") if objects else ""
-            parts.append(f"【{segment.segment_id} 结构旁证】所属章节：{section or '未取得章节层级'}\n" + object_line
-                         + (layout or "此范围无已确认的局部版面旁证"))
+            head = f"【{segment.segment_id}】所属章节：{section or '未取得章节层级'}\n"
+            if show_layout:
+                layout = doc.layout_context(segment.char_start, segment.char_end, style_book)
+                objects = sorted({kind for b in doc.blocks
+                                  if b.char_start < segment.char_end and segment.char_start < b.char_end
+                                  for kind in b.object_types})
+                object_line = ("XML 对象类型：" + "、".join(objects) + "。名称仅标识结构。\n") if objects else ""
+                parts.append(head + object_line + (layout or "此范围无已确认的局部版面旁证"))
+            else:
+                parts.append(head.rstrip())
         parts.append(f"【待审材料 {segment.segment_id}】\n{segment.text.strip()}\n")
     if style_book:
         parts.append("【本批引用的样式】\n" + "\n".join(f"{key} {value}" for key, value in style_book.items()))
+    points = checklist(skill_texts.get(focus_skill) or "") if focus_skill else ""
+    if points:
+        parts.append("【对照刚读过的待审正文】\n"
+                     "本批没有某要素正文时，不要对该要素下结论。\n"
+                     "下面的情形若出现在本批正文中，必须写入 findings，不能只写 checks。\n"
+                     + points + "\n")
     if focus_skill:
         parts.append(f"规则依据填 {focus_skill}#编号。")
     else:

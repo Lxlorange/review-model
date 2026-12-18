@@ -35,8 +35,14 @@ def _kind_of(block: Block) -> str:
     return "clause"
 
 
+def _sentence_heading(text: str) -> bool:
+    """带句号或分号的长标题是条款正文，不另起审查段。"""
+    body = text.strip()
+    return len(body) >= 20 and ("。" in body or "；" in body)
+
+
 def split(doc: StructuredDocument, max_chars: int = 3000) -> list[Segment]:
-    """按标题切分；超长单元只在表格之外切。"""
+    """按短标题切分；超长单元只在表格之外切。"""
     if max_chars < 1:
         raise ValueError("max_chars 必须大于 0")
     if doc.source == "txt":
@@ -51,10 +57,11 @@ def split(doc: StructuredDocument, max_chars: int = 3000) -> list[Segment]:
             segments.append(Segment("", kind, heading, body, start, end))
 
     for block in doc.blocks:
-        if block.kind == "heading" or block.char_end - start > max_chars:
+        opens = block.kind == "heading" and not _sentence_heading(block.text)
+        if opens or block.char_end - start > max_chars:
             flush()
             start = block.char_start
-        if block.kind == "heading":
+        if opens:
             kind = _kind_of(block) or "heading"
             heading = block.display_heading.strip()
         end = block.char_end
