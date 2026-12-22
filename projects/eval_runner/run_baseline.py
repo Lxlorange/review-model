@@ -57,12 +57,13 @@ def load_config():
 
 def build_endpoint(cfg, name):
     profile = cfg["profiles"][name]
-    if not profile.get("model") or not profile.get("base_url"):
+    base_url = os.environ.get(profile.get("base_url_env") or "") or profile.get("base_url")
+    if not profile.get("model") or not base_url:
         raise SystemExit(f"profiles.{name} 缺少 model 或 base_url，请先在 {CONFIG_PATH} 配置")
     return {
         "id": profile["model_id"],
         "model": profile["model"],
-        "base_url": profile["base_url"],
+        "base_url": base_url,
         "api_key": env(profile["api_key_env"]),
         "max_tokens": profile["max_tokens"],
         "context_tokens": profile.get("context_tokens", cfg["context_tokens"]),

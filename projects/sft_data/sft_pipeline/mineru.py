@@ -26,6 +26,8 @@ class MineruClient:
     def __init__(self, base_url="", timeout_s=None, backend="", lang="ch",
                  formula_enable=True, table_enable=True, priority=100):
         self.base = str(base_url or os.environ.get("MINERU_BASE_URL") or DEFAULT_BASE).rstrip("/")
+        if not self.base:
+            raise MineruError("未配置 MinerU 地址：设置 ocr.base_url 或 MINERU_BASE_URL")
         self.timeout = float(timeout_s or os.environ.get("MINERU_TIMEOUT_S") or DEFAULT_TIMEOUT)
         self.backend = backend or os.environ.get("MINERU_BACKEND") or DEFAULT_BACKEND
         self.lang = lang

@@ -2,10 +2,10 @@
 """教师接口：兼容 OpenAI Chat Completions 和 Responses API。
 
     .env:
-      PRODUCTION_API_BASE=https:///gateway/v1
+      PRODUCTION_API_BASE=<教师模型网关地址>/v1
       PRODUCTION_MODEL=deepseek-v4.1-flash-1017
       PRODUCTION_API_KEY=...
-      PRODUCTION_API_STYLE=responses   # 可选；不填时按域名自动判断
+      PRODUCTION_API_STYLE=responses   # 可选；responses 或 chat
 """
 
 import http.client
@@ -145,7 +145,7 @@ class Teacher:
         self.max_tokens = int(max_tokens or 8192)
         style = (os.environ.get("PRODUCTION_API_STYLE") or "").strip().lower()
         if not style:
-            style = "responses" if ("" in self.base_url or self.base_url.endswith("/responses")) else "chat"
+            style = "responses" if self.base_url.endswith("/responses") else "chat"
         self.api_style = style
 
     def _payload(self, system_prompt, user_prompt, max_tokens=None):

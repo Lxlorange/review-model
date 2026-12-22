@@ -1,6 +1,6 @@
 # 标准审查 SFT 数据
 
-本目录维护 A 层生产审查样本、B 层已发布标准样本的生成，以及统一格式、清洗和 dsv4 复核。训练集已移出本目录，第一版在 `data/datasets/sft_v1`（train 11,428、dev 1,262、test 3,239 条），第二版 `data/datasets/sft_v2` 在其基础上重建 16 号数据（train 11,818）。
+本目录维护 A 层生产审查样本与 B 层已发布标准样本的生成，生成链路为 `sft_pipeline`（抽取、清洗、细化、校验）。训练集已移出本目录，第一版在 `data/datasets/sft_v1`（train 11,428、dev 1,262、test 3,239 条），第二版 `data/datasets/sft_v2` 在其基础上重建 16 号数据（train 11,818）。
 
 ## 当前数据
 
@@ -13,7 +13,7 @@
 | `data/runs/sft/b_layer` | B 层解析、生成、校验产物，`clean/` 为可合并版本 | B 层检查点 |
 | `data/runs/train_sft_v2` | 冻结记录、DeepSpeed 配置、训练 YAML | 训练衔接 |
 
-`final_v2*`、`final_v3`、`a_standard_normalized` 等中间目录已清理。`sft_v1` 由当时链路一次建成，现有工具不再能整体重建；后续只做补充数据集，不改写已冻结的 `sft_v1`。
+`final_v2*`、`final_v3`、`a_standard_normalized` 等中间目录已清理。`sft_v1` 由当时链路一次建成，现有链路不再能整体重建；后续只做补充数据集，不改写已冻结的 `sft_v1`。
 
 dsv4 已完成 1,113 组复核：153 组接收、828 组拒绝、132 组未决。`sft_v1` 保留了这 153 条并修正 44 条任务描述、15 条分类元数据；另将可核验的 dev/test 冲突组分别合并找回 49/327 条。拒绝、未决及跨划分冲突样本没有回填。
 
@@ -25,14 +25,14 @@ dsv4 已完成 1,113 组复核：153 组接收、828 组拒绝、132 组未决�
 
 ## 关键流水线
 
-以下命令在仓库根目录执行；API 参数从 `projects/sft_data/.env` 读取。A/B 层重建需调用教师模型，已存在的数据无需为训练重新生成。
+以下命令在仓库根目录执行；API 参数从 `projects/sft_data/.env` 读取。B 层重建需调用教师模型，已存在的数据无需为训练重新生成。
 
-1. B 层：`python projects/sft_data/tools/select_standards.py` 选择标准；随后在 `projects/sft_data` 运行 `python -m sft_pipeline --resume`，唯一配置为 `sft_pipeline/config.json`，输出到 `data/runs/sft/b_layer`。输入标准在 `data/inputs/standards_gb2020`，只放 PDF+TXT 成对文件。
-2. A 层：原始提取工具是 `xlsx_to_a.py`、`extract_production_a.py`；现有检查点为 `merged_a` 与 `a_standard_enriched`。从 `merged_a` 重建需运行 `enrich_a_layer.py`，再运行 `normalize_task_family.py` 生成 `a_standard_normalized` 作为合并输入。
-3. 合并：`merge_layers.py` 合并 A 层归一化目录与 `b_layer/clean`，输出临时 `data/runs/sft/clean`；`unify_sft_layers.py --final data/runs/sft/clean --out <新目录> --sources data/runs/sft/b_layer/sources.jsonl` 生成统一格式。重建时输出到新目录，不要覆盖 `data/datasets/sft_v1`。
-4. 复核：`repair_final_v2.py` 生成确定性修复集和隔离集，`review_quarantine_dsv4.py` 复核训练集隔离样本。现有 `data/datasets/sft_v1/provenance/` 已保存上一轮结果。
+1. B 层：把标准 PDF+TXT 成对放入 `data/inputs/standards_gb2020`，随后在 `projects/sft_data` 运行 `python -m sft_pipeline --resume`，唯一配置为 `sft_pipeline/config.json`，输出到 `data/runs/sft/b_layer`。OCR 地址填在 `ocr.base_url` 或环境变量 `MINERU_BASE_URL`。
+2. A 层：现有检查点为 `merged_a` 与 `a_standard_enriched`。历史提取与校正脚本已随旧流水线一并移除，`merged_a` 不再能整体重建。
 
-`data/inputs/` 是源文档，`data/minerU/` 是 OCR 缓存。`rule_matrix.json`、`sft_pipeline/skills/`、`sft_pipeline/agents/` 和 `sft_pipeline/rules/gb11_full.md` 是生成所需规则资产。`tools/build_rule_matrix.py` 可重建任务矩阵。
+A 层的合并、统一格式与 dsv4 复核脚本同样已移除。现有 `data/datasets/sft_v1/provenance/` 保留了上一轮的修复与复核结果。
+
+`data/inputs/` 是源文档，`data/minerU/` 是 OCR 缓存。`sft_pipeline/skills/`、`sft_pipeline/agents/` 和 `sft_pipeline/rules/gb11_full.md` 是生成所需的规则资产。
 
 ## 训练衔接
 

@@ -31,7 +31,8 @@
     },
     "dsv4f": {
       "model_id": "dsv4f",
-      "base_url": "https:///gateway/v1",
+      "base_url": null,
+      "base_url_env": "DS_V4_API_BASE",
       "model": "deepseek-v4.1-flash-1017",
       "api_key_env": "DS_V4_API_KEY",
       "api_style": "chat",

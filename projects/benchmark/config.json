@@ -3,7 +3,7 @@
     "prediction_run_dir": null
   },
   "judge": {
-    "judge_api_base": "https:///gateway/v1",
+    "judge_api_base": "",
     "judge_model": "qwen3.8-max",
     "judge_max_output_tokens": 16384,
     "judge_request_interval_s": 1.0,

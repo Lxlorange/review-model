@@ -57,8 +57,10 @@ htmlcov/
 credentials.json
 secrets.json
 
-# 含服务器账号口令，不入库
+# 含服务器账号口令与内网地址，不入库
 plan/所需文件清单.md
+plan/服务器环境说明.md
+plan/本科毕设执行路径.md
 
 # --- Logs / temp ---
 logs/

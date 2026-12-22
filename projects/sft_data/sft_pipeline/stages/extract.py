@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+import os
 import re
 from collections import Counter
 from datetime import datetime
@@ -38,15 +39,16 @@ def run(standards_dir, out, max_docs=0, ocr_config=None, cache_dir=None, paths=N
         log("没有可抽取的 PDF，跳过文本抽取")
         return report
     ocr_config = ocr_config or {}
+    ocr_base = ocr_config.get("base_url") or os.environ.get("MINERU_BASE_URL") or ""
     ocr = MineruClient(
-        ocr_config.get("base_url", ""),
+        ocr_base,
         timeout_s=ocr_config.get("timeout_s", 7200),
         backend=ocr_config.get("backend", ""),
         lang=ocr_config.get("lang", "ch"),
         formula_enable=ocr_config.get("formula_enable", True),
         table_enable=ocr_config.get("table_enable", True),
         priority=ocr_config.get("priority", 100),
-    ) if ocr_config.get("base_url") else None
+    ) if ocr_base else None
     cache = OcrCache(cache_dir) if cache_dir else None
     report["pdf"] = len(paths)
     rejected = Counter()

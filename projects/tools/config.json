@@ -7,9 +7,9 @@
     "gpu_memory_utilization": 0.85,
     "max_model_len": 32768,
     "max_lora_rank": 8,
-    "model_path": "/data//models/Qwen3.8-27B",
-    "adapter_path": "/data//review-sft/data/runs/outputs/checkpoint-716",
-    "vllm_bin": "/data//lf-env/bin/vllm",
+    "model_path": "<基座模型路径>",
+    "adapter_path": "<LoRA 权重路径>",
+    "vllm_bin": "vllm",
     "log": "vllm_38089.log"
   },
   "client": {
